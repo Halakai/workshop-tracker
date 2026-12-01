@@ -193,6 +193,8 @@ const items: Row[] = [
   item('Air filter Octavia II', 'FIL-MANN-002', 4, 1, 4400),
   item('Engine oil 5W-40 VW 505.01', 'FLD-CAST-001', 12, 5, 8400),
 ];
+// oil comes in litres
+Object.assign(items[2], { unit: { id: id(), name: 'L', whole_only: false }, brand: { id: id(), name: 'Castrol', code: 'CAST' } });
 
 // 4.5 L of oil from stock on JOB-008, fitted with its oil change
 const jobOilMovement: Row = {
@@ -258,8 +260,8 @@ const tool = (name: string, code: string, values: Row = {}): Row => ({
 });
 const tools: Row[] = [tool('Torque wrench 40–200 Nm', 'T-001'), tool('PD locking tool set T10050', 'T-002', { lent_to: 'Marko', lent_on: day(12) }), tool('Spring compressor', 'T-003')];
 
-// services and parts (V2): your private Astra, the workshop's van, Ana's Passat
-const service_types: Row[] = ['Small service', 'Big service', 'Timing belt', 'Tyres', 'Brakes', 'Technical inspection', 'Repair', 'Other'].map((name, i) => ({
+// entries (V2, by kind since R7-3): your private Astra, the workshop's van, Ana's Passat
+const service_types: Row[] = ['Small service', 'Big service', 'Timing belt', 'Other'].map((name, i) => ({
   id: id(),
   name,
   sort_order: (i + 1) * 10,
@@ -280,17 +282,81 @@ const service = (car: Row, ago: number, values: Row): Row => ({
   garage: null,
   labor_cents: null,
   notes: null,
+  kind: 'service',
+  paid_by: null,
+  result: null,
+  defects: null,
+  valid_from: null,
+  valid_until: null,
+  policy_number: null,
+  cover: null,
+  problem: null,
+  system: null,
   ...stamps(ago),
   ...values,
 });
 const [astra, van, passat] = [cars[4], cars[3], cars[6]];
+const yearAfter = (ago: number) => day(ago - 365);
 const car_services: Row[] = [
-  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Oil, oil and air filter' }),
-  service(astra, 30, { mileage_km: 241500, ...typeOf('Tyres'), description: 'Winter tyres on', garage: 'Vulkanizer Horvat', labor_cents: 2000 }),
-  service(astra, 400, { mileage_km: 215000, ...typeOf('Technical inspection'), garage: 'STP Zagreb', labor_cents: 4500 }),
-  service(van, 12, { mileage_km: 300800, ...typeOf('Brakes'), description: 'Front pads and discs' }),
-  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač', labor_cents: 45000 }),
+  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Checked the brakes and the coolant, all good' }),
+  service(astra, 30, { kind: 'tyres', mileage_km: 241500, garage: 'Vulkanizer Horvat' }),
+  service(astra, 340, { kind: 'inspection', mileage_km: 216000, garage: 'STP Zagreb', result: 'passed', valid_until: yearAfter(340) }),
+  service(astra, 338, { kind: 'insurance', garage: 'Croatia osiguranje', cover: 'ao', policy_number: 'AO-2025-114477', valid_from: day(338), valid_until: yearAfter(338) }),
+  service(van, 12, { kind: 'repair', mileage_km: 300800, system: 'brakes', problem: 'Brakes squealing, front pads worn down', description: 'Front pads and discs', paid_by: WALLET }),
+  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač' }),
 ];
+// what the entries are made of
+const entryLine = (s: Row, values: Row): Row => ({
+  id: id(),
+  service_id: s.id,
+  detail: null,
+  qty: null,
+  unit: null,
+  source: null,
+  price_cents: null,
+  stock_movement_id: null,
+  sort_order: 0,
+  ...stamps(Math.max(0, Math.round((Date.now() - Date.parse(String(s.performed_on))) / 86_400_000))),
+  ...values,
+});
+const astraOilMovementId = id();
+const car_service_lines: Row[] = [
+  entryLine(car_services[0], { kind: 'item', name: 'Engine oil', detail: '5W-40 VW 505.01', qty: 4, unit: 'L', source: 'stock', price_cents: 2800, stock_movement_id: astraOilMovementId, sort_order: 1 }),
+  entryLine(car_services[0], { kind: 'item', name: 'Oil filter', detail: 'MANN HU 712/11 x', source: 'bought', price_cents: 900, sort_order: 2 }),
+  entryLine(car_services[0], { kind: 'item', name: 'Air filter', detail: 'MANN C 30 005', source: 'bought', price_cents: 1600, sort_order: 3 }),
+  entryLine(car_services[1], { kind: 'work', name: 'Seasonal swap', price_cents: 2000, sort_order: 1 }),
+  entryLine(car_services[1], { kind: 'work', name: 'Balancing', price_cents: 1200, sort_order: 2 }),
+  entryLine(car_services[2], { kind: 'fee', name: 'Technical inspection', price_cents: 2800, sort_order: 1 }),
+  entryLine(car_services[2], { kind: 'fee', name: 'Registration', price_cents: 4500, sort_order: 2 }),
+  entryLine(car_services[2], { kind: 'fee', name: 'Road fee', price_cents: 12000, sort_order: 3 }),
+  entryLine(car_services[3], { kind: 'fee', name: 'AO insurance', price_cents: 29000, sort_order: 1 }),
+  entryLine(car_services[4], { kind: 'item', name: 'Brake pads front', detail: 'TRW', source: 'bought', price_cents: 6000, sort_order: 1 }),
+  entryLine(car_services[4], { kind: 'item', name: 'Brake discs front', detail: 'TRW', source: 'bought', price_cents: 8000, sort_order: 2 }),
+  entryLine(car_services[5], { kind: 'work', name: 'Work (VW servis Kovač)', price_cents: 45000, sort_order: 1 }),
+];
+const service_items: Row[] = (
+  [
+    ['Engine oil', 'L'],
+    ['Oil filter', null],
+    ['Air filter', null],
+    ['Cabin filter', null],
+    ['Fuel filter', null],
+    ['Spark plugs', null],
+    ['Glow plugs', null],
+    ['Brake fluid', 'L'],
+    ['Coolant', 'L'],
+    ['Gearbox oil', 'L'],
+    ['Timing belt kit', null],
+    ['Water pump', null],
+    ['Auxiliary belt', null],
+    ['Brake pads front', null],
+    ['Brake pads rear', null],
+    ['Brake discs front', null],
+    ['Brake discs rear', null],
+    ['Wiper blades', null],
+    ['Battery', null],
+  ] as const
+).map(([name, unit], i) => ({ id: id(), name, unit, sort_order: (i + 1) * 10, ...stamps(200) }));
 const brand = (name: string) => ({ id: id(), name });
 const part = (values: Row): Row => ({
   id: id(),
@@ -313,8 +379,8 @@ const car_parts: Row[] = [
   part({ id: '00000000-0000-4000-9000-000000000101', kind: 'tyres', name: 'Winter tyres', brand: brand('Nokian'), price_cents: 36000, bought_on: day(400), bought_from: 'Vulkanizer Horvat', fitted_km: 241500, service_id: car_services[1].id, details: { season: 'winter', size: '205/55 R16', load_speed: '91H', dot: '3823', count: '4', on_rims: 'yes' } }),
   part({ kind: 'tyres', name: 'Summer tyres', brand: brand('Michelin'), price_cents: 42000, bought_on: day(600), bought_from: 'Vulkanizer Horvat', fitted_km: 222000, state: 'stored', details: { season: 'summer', size: '205/55 R16', load_speed: '91V', dot: '1219', count: '4', tread_mm: '5', on_rims: 'no' }, notes: 'In the attic' }),
   part({ kind: 'battery', name: 'Battery', brand: brand('Varta'), part_number: 'E11', price_cents: 11500, bought_on: day(250), bought_from: 'Tokić', fitted_km: 230100, details: { capacity_ah: '74', cca: '680', technology: 'standard', warranty_until: '2028-03-12' } }),
-  part({ kind: 'filter', name: 'Oil filter', brand: brand('MANN'), part_number: 'HU 712/11 x', price_cents: 900, bought_on: day(26), bought_from: 'Tokić', fitted_km: 241800, service_id: car_services[0].id, details: { filter_type: 'oil' } }),
-  part({ kind: 'filter', name: 'Air filter', brand: brand('MANN'), part_number: 'C 30 005', price_cents: 1600, bought_on: day(26), bought_from: 'Tokić', fitted_km: 241800, service_id: car_services[0].id, details: { filter_type: 'air' } }),
+  // the van's tyres (R7-3: the workshop's own vehicles keep parts too; their money goes in as entries and costs)
+  part({ car_id: van.id, kind: 'tyres', name: 'All-season tyres', brand: brand('Continental'), bought_on: day(300), fitted_km: 290000, details: { season: 'all_season', size: '195/65 R15', count: '4' } }),
 ];
 
 const txn = (values: Row): Row => ({
@@ -323,6 +389,7 @@ const txn = (values: Row): Row => ({
   car: null,
   job_id: null,
   service_id: null,
+  made_by_service_id: null,
   counterparty: null,
   currency: 'EUR',
   description: null,
@@ -340,7 +407,7 @@ const transactions: Row[] = [
   txn({ kind: 'expense', category: 'car_purchase', amount_cents: 90000, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(40), car_id: cars[0].id, car: carOf(cars[0]), description: 'Purchase', counterparty: 'Auto Kuća Sjever' }),
   txn({ kind: 'expense', category: 'car_part', amount_cents: 21500, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(22), car_id: cars[0].id, car: carOf(cars[0]), description: 'Front struts, pair', counterparty: 'Tokić' }),
   txn({ kind: 'expense', category: 'workshop_expense', amount_cents: 8900, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(9), description: 'Electricity' }),
-  txn({ kind: 'expense', category: 'car_part', amount_cents: 14000, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(12), car_id: van.id, car: carOf(van), description: 'Front pads and discs', counterparty: 'Tokić', service_id: car_services[3].id }),
+  txn({ kind: 'expense', category: 'car_part', amount_cents: 14000, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(12), car_id: van.id, car: carOf(van), description: 'Repair: parts', counterparty: 'Tokić', service_id: car_services[4].id, made_by_service_id: car_services[4].id }),
   ...jobPurchases.map((p) => txn({ kind: 'expense', category: 'job_part', from_account_id: WALLET, to_account_id: OUTSIDE, ...p })),
   txn({ kind: 'income', category: 'job_payment', amount_cents: 14800, from_account_id: OUTSIDE, to_account_id: WALLET, occurred_on: day(188), job_id: jobs[2].id }),
 ];
@@ -404,7 +471,7 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   car_generations,
   activity_log,
   car_manuals: [],
-  expense_categories: ['Registration / transfer', 'Technical inspection', 'Transport / towing', 'Ads', 'Insurance', 'Tools', 'Other'].map((name, i) => ({
+  expense_categories: ['Registration / transfer', 'Technical inspection', 'Transport / towing', 'Ads', 'Insurance', 'Service & repairs', 'Tools', 'Other'].map((name, i) => ({
     id: id(),
     name,
     sort_order: (i + 1) * 10,
@@ -413,11 +480,13 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   service_types,
   car_services,
   car_parts,
+  car_service_lines,
+  service_items,
   // 4 L of oil from workshop stock into the Astra's small service (charged to you)
   stock_movements: [
     jobOilMovement,
     {
-      id: id(),
+      id: astraOilMovementId,
       seq: 1,
       item_id: items[2].id,
       item: { id: items[2].id, name: items[2].name, part_number: items[2].part_number, unit: { name: 'L', whole_only: false } },

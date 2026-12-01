@@ -5,6 +5,7 @@ import {
   BookOpen,
   Car as CarIcon,
   ChevronRight,
+  ClipboardList,
   Disc3,
   ExternalLink,
   Eye,
@@ -55,8 +56,9 @@ import { SaleDrawer } from './SaleDrawer';
 import { StatusDrawer } from './StatusDrawer';
 import { PickReturnDrawer, ReturnToStockDrawer, UseOnCarDrawer } from './CarStockDrawers';
 import { CarHistory, CarParts } from './CarHistory';
-import { ServiceDrawer } from './ServiceDrawer';
 import { ValueDrawer } from './ValueDrawer';
+import { ENTRY_ICONS } from './EntryFormPage';
+import { ENTRY_KINDS, type EntryKind } from '@/domain/carEntries';
 import { serviceTitle, useCarServices, type CarService } from './services';
 import { OwnerBadge, useOwnerPeople } from './owners';
 
@@ -110,14 +112,13 @@ function CarView({ car }: { car: Car }) {
     ...(flip ? [{ value: 'money' as const, label: 'Money' }] : []),
     { value: 'history', label: 'History' },
     ...(workshop && !flip ? [{ value: 'money' as const, label: 'Money' }] : []),
-    ...(member ? [{ value: 'parts' as const, label: 'Parts' }] : []),
+    ...(member || (workshop && !flip) ? [{ value: 'parts' as const, label: 'Parts' }] : []),
     { value: 'docs', label: 'Photos & docs' },
   ];
   const [params, setParams] = useSearchParams();
   const tab = tabs.find((t) => t.value === params.get('tab'))?.value ?? tabs[0].value;
 
   const [adding, setAdding] = useState(false);
-  const [newService, setNewService] = useState(false);
   const [moneyDrawer, setMoneyDrawer] = useState<{ kind: CarMoneyKind; row?: CarMoneyRow } | null>(null);
   const [selling, setSelling] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -144,18 +145,14 @@ function CarView({ car }: { car: Car }) {
     ...(services.data ?? []).map((s) => ({ date: s.performed_on, created: s.created_at })),
   ])[0];
 
-  // everything that can be added to this car, in one list
+  // everything that can be added to this car: first the work done on it, then money and parts
   const actions: Action[] = [];
+  const entry = (kind: EntryKind) => () => navigate(`/cars/${car.id}/entries/new?kind=${kind}`);
   if (customer) {
-    actions.push({ icon: Wrench, label: 'Job', hint: 'Work we do on it, with parts and an invoice', run: () => navigate(`/jobs/new?car=${car.id}`) });
-    actions.push({ icon: Wrench, label: 'Service done elsewhere', hint: 'What another garage did, and its price', run: () => setNewService(true) });
-  } else {
-    actions.push({
-      icon: Wrench,
-      label: 'Service',
-      hint: workshop ? 'Work done on it; its costs go under it' : 'Work done on it: its parts and the work add up',
-      run: () => setNewService(true),
-    });
+    actions.push({ icon: Wrench, label: 'Job', hint: 'Work we do on it, with parts and an invoice', run: () => navigate(`/jobs/new?car=${car.id}`), group: 'work' });
+    actions.push({ icon: ClipboardList, label: 'Done elsewhere', hint: 'A service, inspection, tyres… another garage did', run: entry('service'), group: 'work' });
+  } else if (!settled) {
+    for (const k of ENTRY_KINDS) actions.push({ icon: ENTRY_ICONS[k.value], label: k.label, hint: k.hint, run: entry(k.value), group: 'work' });
   }
   if (workshop && !settled) {
     actions.push({ icon: Wrench, label: 'Part bought', hint: 'Paid by the wallet or a partner', run: () => setMoneyDrawer({ kind: 'part' }) });
@@ -180,6 +177,9 @@ function CarView({ car }: { car: Car }) {
     actions.push({ icon: Disc3, label: 'Part bought', hint: 'Tyres, battery, wheels… with their details', run: () => navigate(`/cars/${car.id}/parts/new`) });
     actions.push({ icon: Package, label: 'From workshop stock', hint: 'Charged to the owner at cost', run: () => setUsingStock(true) });
     if (onTheCar) actions.push({ icon: Undo2, label: 'Back to stock', hint: 'Unused parts go back on the shelf', run: () => setReturning('pick') });
+  }
+  if (workshop && !car.for_sale && !settled) {
+    actions.push({ icon: Disc3, label: 'Part on the vehicle', hint: 'Tyres, battery… their details (the money goes in as a cost)', run: () => navigate(`/cars/${car.id}/parts/new`) });
   }
   if (valued && !settled) {
     actions.push({ icon: Gauge, label: 'Value', hint: 'What it’s worth now', run: () => setValueOpen(true) });
@@ -338,8 +338,33 @@ function CarView({ car }: { car: Car }) {
       </PageBody>
 
       <FormDrawer open={adding} onOpenChange={setAdding} title={`Add to ${car.ref}`}>
-        <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
-          {actions.map((a) => (
+        {/* the work done on it, as big tiles; then money and parts */}
+        {!customer && actions.some((a) => a.group === 'work') && (
+          <>
+            <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Work on it</p>
+            <div className="mb-4 grid grid-cols-3 gap-2">
+              {actions
+                .filter((a) => a.group === 'work')
+                .map((a) => (
+                  <button
+                    key={a.label}
+                    type="button"
+                    onClick={() => {
+                      setAdding(false);
+                      a.run();
+                    }}
+                    className="flex h-20 flex-col items-center justify-center gap-1.5 rounded-xl border text-sm font-medium active:bg-muted"
+                  >
+                    <a.icon className="size-6 text-primary" />
+                    {a.label}
+                  </button>
+                ))}
+            </div>
+            {actions.some((a) => a.group !== 'work') && <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Money and parts</p>}
+          </>
+        )}
+        <ul className="flex flex-col divide-y overflow-hidden rounded-xl border empty:hidden">
+          {actions.filter((a) => customer || a.group !== 'work').map((a) => (
             <li key={a.label}>
               <button
                 type="button"
@@ -361,7 +386,6 @@ function CarView({ car }: { car: Car }) {
         </ul>
       </FormDrawer>
 
-      <ServiceDrawer car={car} open={newService} onOpenChange={setNewService} onSaved={(id) => navigate(`/cars/${car.id}/services/${id}`)} />
       {valued && <ValueDrawer car={car} open={valueOpen} onOpenChange={setValueOpen} />}
       {workshop && (
         <>
@@ -387,6 +411,8 @@ interface Action {
   label: string;
   hint: string;
   run: () => void;
+  /** 'work': the entries (shown first, as tiles) */
+  group?: 'work';
 }
 
 function Fact({ label, value, className, onClick }: { label: string; value: string; className?: string; onClick?: () => void }) {
@@ -434,6 +460,7 @@ function MoneyTab({
 }) {
   const payers = usePayerOptions();
   const profiles = useProfiles();
+  const navigate = useNavigate();
   const target = { kind: 'car' as const, id: car.id };
   const shares = useShares(target);
   const settlement = useSettlement(target);
@@ -511,7 +538,13 @@ function MoneyTab({
                 row={e.row}
                 payer={payerLabel(e.row.from_account_id)}
                 service={serviceOf(e.row.service_id)}
-                onOpen={settled ? undefined : () => onEditMoney(e.row)}
+                onOpen={
+                  settled
+                    ? undefined
+                    : e.row.made_by_service_id
+                      ? () => navigate(`/cars/${car.id}/services/${e.row.made_by_service_id}`)
+                      : () => onEditMoney(e.row)
+                }
               />
             ) : (
               <StockRow key={e.row.id} row={e.row} service={serviceOf(e.row.service_id)} onReturn={settled ? undefined : () => onReturn(e.row.item_id)} />

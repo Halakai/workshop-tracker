@@ -16,6 +16,7 @@ import {
   useAddExpenseCategory,
   useAddPhotoAlbum,
   useAddServiceType,
+  useAddServiceItem,
   useAddToolCategory,
   useAddUnit,
   useCategories,
@@ -272,6 +273,48 @@ export function AddServiceTypeDrawer({ open, onOpenChange }: { open: boolean; on
   );
 }
 
+/** A new item on the service checklist (what a service can change), with what it's counted in. */
+export function AddServiceItemDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const add = useAddServiceItem();
+  const form = useForm({ resolver: zodResolver(serviceItemSchema), defaultValues: { name: '', unit: '' } });
+  const close = (next: boolean) => {
+    onOpenChange(next);
+    if (!next) form.reset();
+  };
+  const onSubmit = form.handleSubmit(async (values) => {
+    try {
+      const item = await add.mutateAsync({ name: values.name, unit: values.unit.trim() || null, sort_order: 200 });
+      toast.success(`${item.name} added to the checklist`);
+      close(false);
+    } catch (e) {
+      toast.error(duplicateMessage(e, 'checklist item'));
+    }
+  });
+  return (
+    <FormDrawer open={open} onOpenChange={close} title="New checklist item">
+      <form onSubmit={onSubmit} noValidate>
+        <FieldGroup>
+          <Field data-invalid={!!form.formState.errors.name}>
+            <FieldLabel htmlFor="serviceitem-name">Name</FieldLabel>
+            <Input id="serviceitem-name" placeholder="e.g. DPF cleaning, AdBlue" autoFocus {...form.register('name')} />
+            <FieldError errors={[form.formState.errors.name]} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="serviceitem-unit">Counted in (optional)</FieldLabel>
+            <Input id="serviceitem-unit" placeholder="e.g. L" {...form.register('unit')} />
+          </Field>
+          <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+            {form.formState.isSubmitting && <Loader2 className="animate-spin" />}
+            Add to the checklist
+          </Button>
+        </FieldGroup>
+      </form>
+    </FormDrawer>
+  );
+}
+
+const serviceItemSchema = z.object({ name: z.string().trim().min(1, 'Name is required').max(60), unit: z.string().max(20) });
+
 /** A new photo album (Before, After, Damage …); the new album is passed to onAdded. */
 export function AddPhotoAlbumDrawer({
   open,
@@ -341,7 +384,8 @@ export type EditTarget =
   | { table: 'expense_categories'; entry: ExpenseCategory; usedBy: number }
   | { table: 'tool_categories'; entry: ToolCategory; usedBy: number }
   | { table: 'photo_albums'; entry: PhotoAlbum; usedBy: number }
-  | { table: 'service_types'; entry: { id: string; name: string }; usedBy: number };
+  | { table: 'service_types'; entry: { id: string; name: string }; usedBy: number }
+  | { table: 'service_items'; entry: { id: string; name: string }; usedBy: number };
 
 const TITLES: Record<ListTable, string> = {
   item_categories: 'category',
@@ -351,6 +395,7 @@ const TITLES: Record<ListTable, string> = {
   tool_categories: 'tool category',
   photo_albums: 'photo album',
   service_types: 'service type',
+  service_items: 'checklist item',
 };
 
 const editSchema = z.object({

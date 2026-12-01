@@ -252,6 +252,7 @@ function PartForm({ car, part }: { car: Car; part?: CarPart }) {
                   <Field data-invalid={!!err.price}>
                     <FieldLabel htmlFor="part-price">Price</FieldLabel>
                     <SuffixInput id="part-price" suffix="€" {...form.register('price')} />
+                    {car.owner_kind === 'workshop' && <FieldDescription>Only a note: the workshop’s money goes in as an entry or a cost.</FieldDescription>}
                     <FieldError errors={[err.price]} />
                   </Field>
                   <Field>

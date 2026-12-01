@@ -26,12 +26,13 @@ import {
   AddExpenseCategoryDrawer,
   AddPhotoAlbumDrawer,
   AddServiceTypeDrawer,
+  AddServiceItemDrawer,
   AddToolCategoryDrawer,
   AddUnitDrawer,
   EditEntryDrawer,
   type EditTarget,
 } from './EntryDrawers';
-import { useServiceTypes } from '@/features/cars/services';
+import { useServiceItems, useServiceTypes } from '@/features/cars/services';
 import { AddBrandDrawer } from './AddBrandDrawer';
 import { AddSupplierDrawer, EditSupplierDrawer } from './SupplierDrawers';
 import { EditWorkTypeDrawer } from './WorkTypeDrawer';
@@ -79,6 +80,7 @@ export function ListsPage() {
   }, [workLines.data]);
   const [editingWork, setEditingWork] = useState<WorkType | null>(null);
   const serviceTypes = useServiceTypes();
+  const serviceItems = useServiceItems();
   const serviceUsage = useQuery({
     queryKey: ['service-type-usage'],
     queryFn: async () => {
@@ -91,7 +93,7 @@ export function ListsPage() {
   });
   const suppliers = useSupplierList();
   const sortedSuppliers = useMemo(() => [...(suppliers.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [suppliers.data]);
-  const [adding, setAdding] = useState<'category' | 'unit' | 'brand' | 'supplier' | 'cost' | 'tool-category' | 'album' | 'service-type' | null>(null);
+  const [adding, setAdding] = useState<'category' | 'unit' | 'brand' | 'supplier' | 'cost' | 'tool-category' | 'album' | 'service-type' | 'service-item' | null>(null);
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
 
@@ -221,6 +223,17 @@ export function ListsPage() {
           })}
         </Section>
 
+        <Section title="Service checklist" onAdd={() => setAdding('service-item')} loading={serviceItems.isPending}>
+          {serviceItems.data?.map((i) => (
+            <Row
+              key={i.id}
+              title={i.name}
+              subtitle={i.unit ? `in ${i.unit}` : undefined}
+              onEdit={isAdmin ? () => setEditing({ table: 'service_items', entry: i, usedBy: 0 }) : undefined}
+            />
+          ))}
+        </Section>
+
         <Section title="Work" loading={workTypes.isPending}>
           {workTypes.data?.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">Work added to jobs is remembered here, with its prices.</li>}
           {workTypes.data?.map((w) => {
@@ -263,6 +276,7 @@ export function ListsPage() {
       <AddToolCategoryDrawer open={adding === 'tool-category'} onOpenChange={(o) => !o && setAdding(null)} />
       <AddPhotoAlbumDrawer open={adding === 'album'} onOpenChange={(o) => !o && setAdding(null)} />
       <AddServiceTypeDrawer open={adding === 'service-type'} onOpenChange={(o) => !o && setAdding(null)} />
+      <AddServiceItemDrawer open={adding === 'service-item'} onOpenChange={(o) => !o && setAdding(null)} />
       <EditEntryDrawer target={editing} onClose={() => setEditing(null)} />
       <EditWorkTypeDrawer work={editingWork} uses={editingWork ? (workUsage.get(editingWork.id) ?? 0) : 0} onClose={() => setEditingWork(null)} />
     </>
@@ -307,7 +321,8 @@ function Row({
   title: string;
   subtitle?: string;
   badge?: string;
-  usedBy: number;
+  /** how often it is used; undefined: not counted */
+  usedBy?: number;
   usedLabel?: string;
   onEdit?: () => void;
 }) {
@@ -323,8 +338,7 @@ function Row({
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          {subtitle ? `${subtitle} · ` : ''}
-          {usedBy === 0 ? 'not used' : `${usedBy} ${usedLabel}${usedBy === 1 ? '' : 's'}`}
+          {[subtitle, usedBy === undefined ? null : usedBy === 0 ? 'not used' : `${usedBy} ${usedLabel}${usedBy === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
         </p>
       </div>
       {onEdit && <ChevronRight className="size-5 text-muted-foreground" />}

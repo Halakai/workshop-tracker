@@ -16,7 +16,8 @@ import { jobDate, useJobWorkKinds, type Job } from '@/features/jobs/api';
 import { workKindLabel } from '@/domain/work';
 import type { Car } from './api';
 import { serviceTitle, useCarParts, useCarServices, useServiceMoney } from './services';
-import { ServiceDrawer } from './ServiceDrawer';
+import { ENTRY_ICONS } from './EntryFormPage';
+import type { EntryKind } from '@/domain/carEntries';
 
 interface Entry {
   key: string;
@@ -38,7 +39,6 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
   const services = useCarServices(car.id);
   const money = useServiceMoney(car);
   const workKinds = useJobWorkKinds();
-  const [adding, setAdding] = useState(false);
   const workshop = hasWorkshopMoney(car);
 
   const entries = useMemo(() => {
@@ -47,9 +47,15 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
       date: s.performed_on,
       created: s.created_at,
       to: `/cars/${car.id}/services/${s.id}`,
-      icon: Wrench,
+      icon: ENTRY_ICONS[s.kind as EntryKind] ?? Wrench,
       title: serviceTitle(s),
-      meta: [s.mileage_km != null && `${formatInteger(s.mileage_km)} km`, s.garage ?? 'by us'].filter(Boolean).join(' · '),
+      meta: [
+        s.mileage_km != null && `${formatInteger(s.mileage_km)} km`,
+        s.valid_until && `valid until ${formatDate(s.valid_until)}`,
+        s.garage ?? (s.kind === 'inspection' || s.kind === 'insurance' ? null : 'by us'),
+      ]
+        .filter(Boolean)
+        .join(' · '),
       total: money.total(s),
     }));
     for (const job of jobs) {
@@ -117,8 +123,8 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
               </Link>
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-            <Plus /> Service
+          <Button variant="outline" size="sm" onClick={() => navigate(`/cars/${car.id}/entries/new`)}>
+            <Plus /> Entry
           </Button>
         </div>
         )}
@@ -159,7 +165,6 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
           })}
         </ul>
       )}
-      <ServiceDrawer car={car} open={adding} onOpenChange={setAdding} onSaved={(id) => navigate(`/cars/${car.id}/services/${id}`)} />
     </section>
   );
 }

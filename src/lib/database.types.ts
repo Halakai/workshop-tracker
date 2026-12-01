@@ -773,52 +773,152 @@ export type Database = {
           },
         ];
       };
-      car_services: {
+      car_service_lines: {
         Row: {
-          car_id: string;
           created_at: string;
           created_by: string | null;
-          description: string | null;
-          garage: string | null;
+          detail: string | null;
           id: string;
-          labor_cents: number | null;
-          mileage_km: number | null;
-          notes: string | null;
-          performed_on: string;
-          service_type_id: string | null;
+          kind: string;
+          name: string;
+          price_cents: number | null;
+          qty: number | null;
+          service_id: string;
+          sort_order: number;
+          source: string | null;
+          stock_movement_id: string | null;
+          unit: string | null;
           updated_at: string;
           updated_by: string | null;
         };
         ComputedFields: never;
         Insert: {
-          car_id: string;
           created_at?: string;
           created_by?: string | null;
-          description?: string | null;
-          garage?: string | null;
+          detail?: string | null;
           id?: string;
-          labor_cents?: number | null;
-          mileage_km?: number | null;
-          notes?: string | null;
-          performed_on?: string;
-          service_type_id?: string | null;
+          kind: string;
+          name: string;
+          price_cents?: number | null;
+          qty?: number | null;
+          service_id: string;
+          sort_order?: number;
+          source?: string | null;
+          stock_movement_id?: string | null;
+          unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
         Update: {
-          car_id?: string;
           created_at?: string;
           created_by?: string | null;
+          detail?: string | null;
+          id?: string;
+          kind?: string;
+          name?: string;
+          price_cents?: number | null;
+          qty?: number | null;
+          service_id?: string;
+          sort_order?: number;
+          source?: string | null;
+          stock_movement_id?: string | null;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "car_service_lines_service_id_fkey";
+            columns: ["service_id"];
+            isOneToOne: false;
+            referencedRelation: "car_services";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_service_lines_stock_movement_id_fkey";
+            columns: ["stock_movement_id"];
+            isOneToOne: true;
+            referencedRelation: "stock_movements";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      car_services: {
+        Row: {
+          car_id: string;
+          cover: string | null;
+          created_at: string;
+          created_by: string | null;
+          defects: string | null;
+          description: string | null;
+          garage: string | null;
+          id: string;
+          kind: string;
+          labor_cents: number | null;
+          mileage_km: number | null;
+          notes: string | null;
+          paid_by: string | null;
+          performed_on: string;
+          policy_number: string | null;
+          problem: string | null;
+          result: string | null;
+          service_type_id: string | null;
+          system: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          valid_from: string | null;
+          valid_until: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          car_id: string;
+          cover?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          defects?: string | null;
           description?: string | null;
           garage?: string | null;
           id?: string;
+          kind?: string;
           labor_cents?: number | null;
           mileage_km?: number | null;
           notes?: string | null;
+          paid_by?: string | null;
           performed_on?: string;
+          policy_number?: string | null;
+          problem?: string | null;
+          result?: string | null;
           service_type_id?: string | null;
+          system?: string | null;
           updated_at?: string;
           updated_by?: string | null;
+          valid_from?: string | null;
+          valid_until?: string | null;
+        };
+        Update: {
+          car_id?: string;
+          cover?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          defects?: string | null;
+          description?: string | null;
+          garage?: string | null;
+          id?: string;
+          kind?: string;
+          labor_cents?: number | null;
+          mileage_km?: number | null;
+          notes?: string | null;
+          paid_by?: string | null;
+          performed_on?: string;
+          policy_number?: string | null;
+          problem?: string | null;
+          result?: string | null;
+          service_type_id?: string | null;
+          system?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          valid_from?: string | null;
+          valid_until?: string | null;
         };
         Relationships: [
           {
@@ -1780,6 +1880,40 @@ export type Database = {
           },
         ];
       };
+      service_items: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          name: string;
+          sort_order: number;
+          unit: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          name: string;
+          sort_order?: number;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          name?: string;
+          sort_order?: number;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       service_types: {
         Row: {
           created_at: string;
@@ -2345,6 +2479,7 @@ export type Database = {
           id: string;
           job_id: string | null;
           kind: Database["public"]["Enums"]["txn_kind"];
+          made_by_service_id: string | null;
           occurred_on: string;
           service_id: string | null;
           settlement_id: string | null;
@@ -2367,6 +2502,7 @@ export type Database = {
           id?: string;
           job_id?: string | null;
           kind: Database["public"]["Enums"]["txn_kind"];
+          made_by_service_id?: string | null;
           occurred_on?: string;
           service_id?: string | null;
           settlement_id?: string | null;
@@ -2388,6 +2524,7 @@ export type Database = {
           id?: string;
           job_id?: string | null;
           kind?: Database["public"]["Enums"]["txn_kind"];
+          made_by_service_id?: string | null;
           occurred_on?: string;
           service_id?: string | null;
           settlement_id?: string | null;
@@ -3107,6 +3244,15 @@ export type Database = {
         Returns: string;
       };
       admin_restore: { Args: { p_backup: Json }; Returns: Json };
+      add_service_stock_line: {
+        Args: {
+          p_detail?: string;
+          p_movement_id: string;
+          p_name: string;
+          p_service_id: string;
+        };
+        Returns: string;
+      };
       admin_set_default_shares: {
         Args: { p_actor: string; p_shares: Json };
         Returns: undefined;
@@ -3202,6 +3348,17 @@ export type Database = {
       rename_work_type: {
         Args: { p_id: string; p_name: string };
         Returns: undefined;
+      };
+      save_car_service: {
+        Args: {
+          p_car_id: string;
+          p_entry: Json;
+          p_id: string;
+          p_lines?: Json;
+          p_paid_by?: string;
+          p_tyres?: Json;
+        };
+        Returns: string;
       };
       save_job_bought_line: {
         Args: {

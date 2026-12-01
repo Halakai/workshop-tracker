@@ -31,7 +31,8 @@ const DEFAULTS: Record<string, () => Row> = {
     worth_on: null,
     status_changed_at: new Date().toISOString(),
   }),
-  transactions: () => ({ car_id: null, job_id: null, service_id: null, settlement_id: null, counterparty: null, description: null, currency: 'EUR', expense_category_id: null, occurred_on: today() }),
+  car_services: () => ({ mileage_km: null, service_type_id: null, description: null, garage: null, labor_cents: null, notes: null, kind: 'service', paid_by: null }),
+  transactions: () => ({ car_id: null, job_id: null, service_id: null, made_by_service_id: null, settlement_id: null, counterparty: null, description: null, currency: 'EUR', expense_category_id: null, occurred_on: today() }),
   job_lines: () => ({
     qty: 1,
     unit: null,
@@ -141,6 +142,14 @@ const CASCADE: Record<string, (gone: Row) => void> = {
   work_types: (w) => {
     for (const l of table('job_lines')) if (l.work_type_id === w.id) l.work_type_id = null;
   },
+  // an entry takes its lines and the money it made; what was filed under it by hand stays on the car
+  car_services: (s) => {
+    DEMO_TABLES.car_service_lines = table('car_service_lines').filter((l) => l.service_id !== s.id);
+    DEMO_TABLES.transactions = table('transactions').filter((t) => t.made_by_service_id !== s.id);
+    for (const t of table('transactions')) if (t.service_id === s.id) t.service_id = null;
+    for (const m of table('stock_movements')) if (m.service_id === s.id) m.service_id = null;
+    for (const p of table('car_parts')) if (p.service_id === s.id) p.service_id = null;
+  },
 };
 
 export function demoDelete(name: string, rows: Row[]): Row[] {
@@ -213,7 +222,19 @@ function jobSummaries(): Row[] {
   });
 }
 
-const DERIVED: Record<string, () => Row[]> = { car_summaries: carSummaries, job_summaries: jobSummaries };
+/** A car's entries with what the app's select joins to them: their type and lines. */
+function carServices(): Row[] {
+  return table('car_services').map((s) => {
+    const type = byId('service_types', s.service_type_id);
+    return {
+      ...s,
+      type: type ? { id: type.id, name: type.name } : null,
+      lines: table('car_service_lines').filter((l) => l.service_id === s.id),
+    };
+  });
+}
+
+const DERIVED: Record<string, () => Row[]> = { car_summaries: carSummaries, job_summaries: jobSummaries, car_services: carServices };
 
 /** Rows of a view the demo adds up itself, or undefined for a plain table. */
 export function derived(name: string): Row[] | undefined {
@@ -229,7 +250,147 @@ const lineOf = (id: unknown) => {
   return line;
 };
 
+const ENTRY_TITLES: Record<string, string> = { service: 'Service', inspection: 'Inspection', insurance: 'Insurance', tyres: 'Tyres', repair: 'Repair' };
+const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+/** R7-3: an entry, its lines, the tyre sets and (the workshop's cars) its money, like save_car_service(). */
+function saveCarService(a: Row): string {
+  const car = byId('cars', a.p_car_id);
+  if (!car) throw new Error('Car not found');
+  const e = a.p_entry as Row;
+  const values: Row = {
+    kind: e.kind ?? 'service',
+    performed_on: e.performed_on ?? today(),
+    mileage_km: e.mileage_km ?? null,
+    service_type_id: e.service_type_id ?? null,
+    description: text(e.description),
+    garage: text(e.garage),
+    notes: text(e.notes),
+    result: e.result ?? null,
+    defects: text(e.defects),
+    valid_from: e.valid_from ?? null,
+    valid_until: e.valid_until ?? null,
+    policy_number: text(e.policy_number),
+    cover: e.cover ?? null,
+    problem: text(e.problem),
+    system: e.system ?? null,
+    paid_by: car.owner_kind === 'workshop' ? (a.p_paid_by ?? null) : null,
+  };
+  let s = a.p_id ? byId('car_services', a.p_id) : undefined;
+  if (s) demoUpdate('car_services', s, values);
+  else s = demoInsert('car_services', { car_id: car.id, labor_cents: null, ...values });
+
+  // lines: kept by id, added, or gone; parts from stock are left alone
+  const sent = (a.p_lines as Row[]) ?? [];
+  const keep = new Set(sent.map((l) => l.id).filter(Boolean));
+  DEMO_TABLES.car_service_lines = table('car_service_lines').filter((l) => l.service_id !== s!.id || l.source === 'stock' || keep.has(l.id));
+  sent.forEach((l, i) => {
+    if (l.source === 'stock') return;
+    const row = { kind: l.kind, name: String(l.name).trim(), detail: text(l.detail), qty: l.qty ?? null, unit: text(l.unit), source: l.source ?? null, price_cents: l.price_cents ?? null, sort_order: i + 1 };
+    const existing = l.id ? byId('car_service_lines', l.id) : undefined;
+    if (existing) demoUpdate('car_service_lines', existing, row);
+    else demoInsert('car_service_lines', { service_id: s!.id, stock_movement_id: null, ...row });
+  });
+
+  // tyre sets
+  const t = a.p_tyres as Row | null;
+  if (t && car.owner_kind !== 'customer') {
+    const off = byId('car_parts', t.off_id);
+    if (off) Object.assign(off, { state: t.off_state ?? 'stored', details: { ...(off.details as Row), ...(text(t.stored_at) ? { stored_at: text(t.stored_at) } : {}), ...(text(t.tread_mm) ? { tread_mm: text(t.tread_mm) } : {}) } });
+    const on = byId('car_parts', t.on_id);
+    if (on) Object.assign(on, { state: 'fitted', fitted_km: values.mileage_km ?? on.fitted_km });
+    const set = t.new_set as Row | null;
+    if (set) {
+      const brand = byId('brands', set.brand_id);
+      demoInsert('car_parts', {
+        car_id: car.id,
+        service_id: s.id,
+        kind: 'tyres',
+        name: text(set.name) ?? 'Tyres',
+        brand_id: set.brand_id ?? null,
+        brand: brand ? { id: brand.id, name: brand.name } : null,
+        part_number: null,
+        bought_on: values.performed_on,
+        bought_from: values.garage,
+        price_cents: null,
+        fitted_km: values.mileage_km,
+        state: 'fitted',
+        details: set.details ?? {},
+        notes: null,
+      });
+    }
+  }
+
+  // the workshop's money: parts, and work and fees
+  if (car.owner_kind === 'workshop') {
+    DEMO_TABLES.transactions = table('transactions').filter((x) => x.made_by_service_id !== s!.id);
+    const lines = table('car_service_lines').filter((l) => l.service_id === s!.id);
+    const sum = (f: (l: Row) => boolean) => lines.filter(f).reduce((n, l) => n + Number(l.price_cents ?? 0), 0);
+    const parts = sum((l) => l.kind === 'item' && l.source === 'bought');
+    const costs = sum((l) => l.kind === 'work' || l.kind === 'fee');
+    if (parts + costs > 0 && !a.p_paid_by) throw new Error('Who paid?');
+    const external = table('accounts').find((x) => x.kind === 'external')!;
+    const base = { kind: 'expense', from_account_id: a.p_paid_by, to_account_id: external.id, occurred_on: values.performed_on, counterparty: values.garage, car_id: car.id, service_id: s.id, made_by_service_id: s.id };
+    const title = ENTRY_TITLES[String(values.kind)] ?? 'Service';
+    if (parts > 0) demoInsert('transactions', { ...base, category: 'car_part', amount_cents: parts, description: `${title}: parts` });
+    if (costs > 0) {
+      const wanted = values.kind === 'inspection' ? 'technical inspection' : values.kind === 'insurance' ? 'insurance' : 'service & repairs';
+      const category = table('expense_categories').find((c) => String(c.name).toLowerCase() === wanted);
+      demoInsert('transactions', { ...base, category: 'car_cost', amount_cents: costs, description: title, expense_category_id: category?.id ?? null });
+    }
+  }
+  return String(s.id);
+}
+
 export const DEMO_RPC: Record<string, (args: Row) => unknown> = {
+  save_car_service: saveCarService,
+  add_service_stock_line: (a) => {
+    const m = byId('stock_movements', a.p_movement_id);
+    if (!m) throw new Error('Those parts weren’t used on this car');
+    m.service_id = a.p_service_id;
+    const unit = (m.item as Row | undefined)?.unit as Row | undefined;
+    return demoInsert('car_service_lines', {
+      service_id: a.p_service_id,
+      kind: 'item',
+      name: String(a.p_name).trim(),
+      detail: text(a.p_detail),
+      qty: -Number(m.qty_delta),
+      unit: unit?.name ?? null,
+      source: 'stock',
+      price_cents: -Number(m.value_delta_cents),
+      stock_movement_id: m.id,
+      sort_order: 99,
+    }).id;
+  },
+  // parts from stock on a car (the item's history and its average price, simplified)
+  post_stock_movement: (a) => {
+    const item = byId('items', a.p_item_id);
+    if (!item) throw new Error('Item not found');
+    const qty = Number(a.p_qty_delta);
+    const value = Number(a.p_value_delta_cents);
+    Object.assign(item, { qty_on_hand: Number(item.qty_on_hand) + qty, stock_value_cents: Number(item.stock_value_cents) + value, version: Number(item.version) + 1 });
+    return demoInsert('stock_movements', {
+      item_id: item.id,
+      item: { id: item.id, name: item.name, part_number: item.part_number, unit: (item.unit as Row | undefined) ?? { name: 'pcs', whole_only: true } },
+      type: a.p_type,
+      occurred_on: a.p_occurred_on ?? today(),
+      qty_delta: qty,
+      value_delta_cents: value,
+      car_id: a.p_car_id ?? null,
+      job_id: a.p_job_id ?? null,
+      service_id: null,
+      supplier: null,
+      reason: a.p_reason ?? null,
+      note: a.p_note ?? null,
+      transaction_id: null,
+      reverses_id: null,
+      seq: table('stock_movements').length + 1,
+    }).id;
+  },
+  set_movement_service: ({ p_movement_id, p_service_id }) => {
+    const m = byId('stock_movements', p_movement_id);
+    if (m) m.service_id = p_service_id ?? null;
+  },
   // R7-2: a work ticks its parts; a work whose parts are all ticked is done; the job follows
   set_job_line_done: ({ p_line_id, p_done }) => {
     const line = lineOf(p_line_id);
