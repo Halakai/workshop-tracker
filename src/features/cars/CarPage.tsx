@@ -8,6 +8,7 @@ import {
   Disc3,
   ExternalLink,
   Eye,
+  Gauge,
   Handshake,
   Lock,
   Package,
@@ -36,7 +37,7 @@ import { AddedBy } from '@/components/AddedBy';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { carTitle, hasWorkshopMoney, isClosed, type CarStatus } from '@/domain/cars';
+import { carTitle, hasWorkshopMoney, isClosed, keepsValue, type CarStatus } from '@/domain/cars';
 import { latestMileage, newestFirst } from '@/domain/carServices';
 import { formatMoney } from '@/domain/money';
 import { formatPercentBp, formatShare } from '@/domain/shares';
@@ -55,6 +56,7 @@ import { StatusDrawer } from './StatusDrawer';
 import { PickReturnDrawer, ReturnToStockDrawer, UseOnCarDrawer } from './CarStockDrawers';
 import { CarHistory, CarParts } from './CarHistory';
 import { ServiceDrawer } from './ServiceDrawer';
+import { ValueDrawer } from './ValueDrawer';
 import { serviceTitle, useCarServices, type CarService } from './services';
 import { OwnerBadge, useOwnerPeople } from './owners';
 
@@ -122,6 +124,8 @@ function CarView({ car }: { car: Car }) {
   const [usingStock, setUsingStock] = useState(false);
   const [returning, setReturning] = useState<string | null>(null);
   const [editingShares, setEditingShares] = useState(false);
+  const [valueOpen, setValueOpen] = useState(false);
+  const valued = keepsValue(car);
 
   const status = car.status as CarStatus;
   const settled = Boolean(car.settled_at);
@@ -158,7 +162,12 @@ function CarView({ car }: { car: Car }) {
     actions.push({ icon: Receipt, label: 'Other cost', hint: 'Registration, inspection, transport…', run: () => setMoneyDrawer({ kind: 'cost' }) });
     actions.push({ icon: Package, label: 'From stock', hint: 'Parts and oil from our shelves', run: () => setUsingStock(true) });
     if (!hasPurchase && money.isSuccess) {
-      actions.push({ icon: Banknote, label: 'Purchase price', hint: 'What we paid for it, and who paid', run: () => setMoneyDrawer({ kind: 'purchase' }) });
+      actions.push({
+        icon: Banknote,
+        label: 'Purchase price',
+        hint: car.bought_for_cents != null ? 'Change what we paid for it' : 'What we paid for it, and who paid',
+        run: () => setMoneyDrawer({ kind: 'purchase' }),
+      });
     }
     actions.push({
       icon: CarIcon,
@@ -171,6 +180,9 @@ function CarView({ car }: { car: Car }) {
     actions.push({ icon: Disc3, label: 'Part bought', hint: 'Tyres, battery, wheels… with their details', run: () => navigate(`/cars/${car.id}/parts/new`) });
     actions.push({ icon: Package, label: 'From workshop stock', hint: 'Charged to the owner at cost', run: () => setUsingStock(true) });
     if (onTheCar) actions.push({ icon: Undo2, label: 'Back to stock', hint: 'Unused parts go back on the shelf', run: () => setReturning('pick') });
+  }
+  if (valued && !settled) {
+    actions.push({ icon: Gauge, label: 'Value', hint: 'What it’s worth now', run: () => setValueOpen(true) });
   }
 
   return (
@@ -227,8 +239,8 @@ function CarView({ car }: { car: Car }) {
 
         <DetailsCard car={car} />
 
-        {/* a lone figure takes the whole row */}
-        <div className="grid grid-cols-2 gap-2 [&>*:only-child]:col-span-2">
+        {/* a lone figure, or the last of an odd number, takes the whole row */}
+        <div className="grid grid-cols-2 gap-2 [&>*:last-child:nth-child(odd)]:col-span-2">
           {workshop && <Fact label="Invested" value={formatMoney(car.totals.invested)} />}
           {workshop && car.totals.profit !== null && (
             <Fact
@@ -246,6 +258,14 @@ function CarView({ car }: { car: Car }) {
           )}
           {!workshop && <Fact label="Mileage" value={mileage ? `${formatInteger(mileage.km)} km` : '—'} />}
           {!workshop && <Fact label={customer ? 'Last time here' : 'Last service'} value={lastWork ? formatDate(lastWork.date) : '—'} />}
+          {valued && (
+            <Fact
+              label={car.worth_on ? `Worth · ${formatDate(car.worth_on)}` : 'Worth'}
+              value={car.worth_cents != null ? formatMoney(car.worth_cents) : 'Tap to add'}
+              className={car.worth_cents == null ? 'font-normal text-muted-foreground' : undefined}
+              onClick={settled ? undefined : () => setValueOpen(true)}
+            />
+          )}
         </div>
 
         {customer && car.owner_contact && (
@@ -342,6 +362,7 @@ function CarView({ car }: { car: Car }) {
       </FormDrawer>
 
       <ServiceDrawer car={car} open={newService} onOpenChange={setNewService} onSaved={(id) => navigate(`/cars/${car.id}/services/${id}`)} />
+      {valued && <ValueDrawer car={car} open={valueOpen} onOpenChange={setValueOpen} />}
       {workshop && (
         <>
           <CarMoneyDrawer car={car} kind={moneyDrawer?.kind ?? null} row={moneyDrawer?.row} onClose={() => setMoneyDrawer(null)} />
@@ -368,12 +389,20 @@ interface Action {
   run: () => void;
 }
 
-function Fact({ label, value, className }: { label: string; value: string; className?: string }) {
-  return (
-    <div className="rounded-xl border px-3 py-2">
-      <p className="text-xs text-muted-foreground">{label}</p>
+function Fact({ label, value, className, onClick }: { label: string; value: string; className?: string; onClick?: () => void }) {
+  const content = (
+    <>
+      <p className="truncate text-xs text-muted-foreground">{label}</p>
       <p className={cn('truncate font-semibold tabular-nums', className)}>{value}</p>
-    </div>
+    </>
+  );
+  return onClick ? (
+    <button type="button" onClick={onClick} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-left active:bg-muted">
+      <span className="min-w-0 flex-1">{content}</span>
+      <Pencil className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  ) : (
+    <div className="rounded-xl border px-3 py-2">{content}</div>
   );
 }
 
@@ -432,7 +461,10 @@ function MoneyTab({
     <>
       <Card>
         <CardContent className="flex flex-col gap-1.5 text-sm">
-          <Line label="Purchase" value={hasPurchase ? formatMoney(car.money.purchase) : '—'} />
+          <Line
+            label={car.bought_for_cents != null && !hasPurchase ? 'Purchase (not through the app)' : 'Purchase'}
+            value={hasPurchase ? formatMoney(car.money.purchase) : car.bought_for_cents != null ? `(${formatMoney(car.bought_for_cents)})` : '—'}
+          />
           <Line label="Parts from stock" value={formatMoney(car.money.stock)} />
           <Line label="Parts bought" value={formatMoney(car.money.parts)} />
           <Line label="Other costs" value={formatMoney(car.money.otherCosts)} />
@@ -615,6 +647,9 @@ function DetailsCard({ car }: { car: Car }) {
           {workshop && car.mileage_km != null && <Detail label="Mileage bought" value={`${formatInteger(car.mileage_km)} km`} />}
           {car.sale_mileage_km != null && <Detail label="Mileage sold" value={`${formatInteger(car.sale_mileage_km)} km`} />}
           {workshop && <Detail label="Bought on" value={formatDate(car.purchase_date)} />}
+          {car.bought_for_cents != null && (
+            <Detail label="Bought for" value={`${formatMoney(car.bought_for_cents)}${workshop ? ' · not through the app' : ''}`} />
+          )}
           {car.sale_date && <Detail label={status === 'scrapped' ? 'Scrapped on' : 'Sold on'} value={formatDate(car.sale_date)} />}
         </dl>
         {car.seller && <ContactLine label="Bought from" name={car.seller.name} phone={car.seller.phone} />}

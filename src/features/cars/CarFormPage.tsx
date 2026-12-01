@@ -8,7 +8,7 @@ import { Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { PageBody, PageHeader } from '@/components/PageHeader';
 import { SuffixInput } from '@/components/SuffixInput';
 import { SuggestionInput } from '@/components/SuggestionInput';
-import { PayerPicker } from '@/components/PayerPicker';
+import { NOT_THROUGH_APP, PayerPicker } from '@/components/PayerPicker';
 import { DateField } from '@/components/DateField';
 import { Button } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ConfirmButton';
@@ -19,7 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field';
 import { canBePrivate, hasWorkshopMoney, nextCarRef, ownerOptions, ownerText, resolveOwner, WORKSHOP_OWNER, type CarTab, type OwnerChoice } from '@/domain/cars';
-import { parseMoney } from '@/domain/money';
+import { centsToInput, parseMoney } from '@/domain/money';
 import { partNumberTaken } from '@/domain/codes';
 import { todayIso } from '@/domain/dates';
 import { syncErrorMessage } from '@/lib/errors';
@@ -32,6 +32,12 @@ import { useCar, useCarSuggestions, useCreateCar, useDeleteCar, useUpdateCar, ty
 import { OwnerOption, useOwnerPeople } from './owners';
 
 const thisYear = new Date().getFullYear();
+
+const OUTSIDE_HINT = 'Only a record: no money moves. If the vehicle is ever sold, all the sale money counts.';
+const WORTH_HINT = 'Update it any time by tapping it on the car page.';
+
+const optionalMoney = (v: string) => !v.trim() || parseMoney(v) !== null;
+const optionalCents = (v: string) => (v.trim() ? parseMoney(v) : null);
 
 const schema = z.object({
   owner: z.string().trim().min(1, 'Who owns it? Pick Workshop, a member, or type a name.').max(80),
@@ -56,6 +62,9 @@ const schema = z.object({
   price: z.string(),
   paidBy: z.string().nullable(),
   purchaseDate: z.string(),
+  // the vehicles in Ours: a price paid outside the app, and what it's worth now
+  boughtFor: z.string().refine(optionalMoney, 'Enter a price (or leave it empty)'),
+  worth: z.string().refine(optionalMoney, 'Enter an amount (or leave it empty)'),
 });
 type Values = z.infer<typeof schema>;
 
@@ -121,12 +130,17 @@ function CarForm({ car }: { car?: Car }) {
       price: '',
       paidBy: payers.some((p) => p.accountId === lastPayer) ? lastPayer : null,
       purchaseDate: car?.purchase_date ?? todayIso(),
+      boughtFor: car?.bought_for_cents != null ? centsToInput(car.bought_for_cents) : '',
+      worth: car?.worth_cents != null ? centsToInput(car.worth_cents) : '',
     },
   });
 
-  const [make, model, generation, year, ownerTyped] = form.watch(['make', 'model', 'generation', 'year', 'owner']);
+  const [make, model, generation, year, ownerTyped, forSale, paidBy] = form.watch(['make', 'model', 'generation', 'year', 'owner', 'forSale', 'paidBy']);
   const owner = resolveOwner(ownerTyped, people);
   const workshop = owner?.kind === 'workshop';
+  // the workshop's own vehicle (not for sale), and whether its purchase was paid through the app
+  const ownVehicle = workshop && !forSale;
+  const paidInApp = Boolean(car && car.money.purchase > 0);
   const privacyOffered = canBePrivate(owner, car?.created_by, people.meId);
   const suggestions = useCarSuggestions(make);
   const catalog = useCarFieldOptions({ make, model, generation, year }, { makes: suggestions.makes, models: suggestions.models });
@@ -173,6 +187,16 @@ function CarForm({ car }: { car?: Car }) {
       form.setError('paidBy', { message: 'Who paid?' });
       return;
     }
+    // the workshop's own vehicle may be bought outside the app: only a record, no money moves
+    const isOwnVehicle = isWorkshop && !v.forSale;
+    const outside = isOwnVehicle && !car && v.paidBy === NOT_THROUGH_APP;
+    const boughtFor =
+      chosen.kind === 'member' || (isOwnVehicle && car && !paidInApp)
+        ? { bought_for_cents: optionalCents(v.boughtFor) }
+        : outside
+          ? { bought_for_cents: price || null }
+          : {};
+    const worth = chosen.kind === 'member' || isOwnVehicle ? { worth_cents: optionalCents(v.worth) } : {};
     try {
       const sellerContact = isWorkshop ? await ensureContact(v.seller, v.sellerPhone) : null;
       const ownerContact = chosen.kind === 'customer' ? await ensureContact(chosen.name, v.ownerPhone) : null;
@@ -192,6 +216,8 @@ function CarForm({ car }: { car?: Car }) {
         colour: v.colour || null,
         notes: v.notes.trim() || null,
         ...(isWorkshop ? { seller_id: sellerContact?.id ?? null, purchase_date: v.purchaseDate } : {}),
+        ...boughtFor,
+        ...worth,
       };
       void rememberCar({ ...names, year: values.year, fuel: v.fuel });
       if (car) {
@@ -205,7 +231,7 @@ function CarForm({ car }: { car?: Car }) {
         car: values,
         autoRef: !refEdited,
         purchase:
-          price > 0 && external
+          price > 0 && external && !outside
             ? {
                 category: 'car_purchase',
                 kind: 'expense',
@@ -218,7 +244,7 @@ function CarForm({ car }: { car?: Car }) {
               }
             : null,
       });
-      if (v.paidBy && price > 0) setLastPayer(v.paidBy);
+      if (v.paidBy && price > 0 && !outside) setLastPayer(v.paidBy);
       toast.success(`${saved.ref} added`);
       navigate(`/cars/${saved.id}`, { replace: true });
     } catch (e) {
@@ -242,6 +268,14 @@ function CarForm({ car }: { car?: Car }) {
     <Field data-invalid={!!err[name]}>
       <FieldLabel htmlFor={`car-${name}`}>{label}</FieldLabel>
       <Input id={`car-${name}`} {...props} {...form.register(name)} />
+      <FieldError errors={[err[name]]} />
+    </Field>
+  );
+  const moneyField = (name: 'boughtFor' | 'worth', label: string, hint?: string) => (
+    <Field data-invalid={!!err[name]}>
+      <FieldLabel htmlFor={`car-${name}`}>{label}</FieldLabel>
+      <SuffixInput id={`car-${name}`} suffix="€" inputMode="decimal" {...form.register(name)} />
+      {hint && <FieldDescription>{hint}</FieldDescription>}
       <FieldError errors={[err[name]]} />
     </Field>
   );
@@ -434,12 +468,14 @@ function CarForm({ car }: { car?: Car }) {
                         <Controller
                           control={form.control}
                           name="paidBy"
-                          render={({ field }) => <PayerPicker options={payers} value={field.value} onChange={field.onChange} />}
+                          render={({ field }) => <PayerPicker options={payers} value={field.value} onChange={field.onChange} outside={ownVehicle} />}
                         />
+                        {ownVehicle && paidBy === NOT_THROUGH_APP && <FieldDescription>{OUTSIDE_HINT}</FieldDescription>}
                         <FieldError errors={[err.paidBy]} />
                       </Field>
                     </>
                   )}
+                  {car && ownVehicle && !paidInApp && moneyField('boughtFor', 'Price paid (not through the app)', OUTSIDE_HINT)}
                   <Field>
                     <FieldLabel htmlFor="car-date">Bought on</FieldLabel>
                     <Controller
@@ -467,7 +503,21 @@ function CarForm({ car }: { car?: Car }) {
                     />
                   </Field>
                   {text('sellerPhone', 'Seller’s phone', { type: 'tel', inputMode: 'tel' })}
-                  {car && <FieldDescription>Edit the purchase price in the car’s cost list.</FieldDescription>}
+                  {car && paidInApp && <FieldDescription>Edit the purchase price in the car’s cost list.</FieldDescription>}
+                  {ownVehicle && moneyField('worth', 'Worth now', WORTH_HINT)}
+                </FieldGroup>
+              </FieldSet>
+            )}
+
+            {owner?.kind === 'member' && (
+              <FieldSet>
+                <FieldLegend>Value</FieldLegend>
+                <FieldGroup>
+                  <div className="grid grid-cols-2 gap-3">
+                    {moneyField('boughtFor', 'Bought for')}
+                    {moneyField('worth', 'Worth now')}
+                  </div>
+                  <FieldDescription>Both optional, only a record: the owner’s money, never the workshop’s. {WORTH_HINT}</FieldDescription>
                 </FieldGroup>
               </FieldSet>
             )}

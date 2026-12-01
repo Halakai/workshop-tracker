@@ -902,6 +902,7 @@ export type Database = {
       cars: {
         Row: {
           asking_price_cents: number | null;
+          bought_for_cents: number | null;
           buyer_id: string | null;
           colour: string | null;
           created_at: string;
@@ -932,11 +933,14 @@ export type Database = {
           updated_at: string;
           updated_by: string | null;
           vin: string | null;
+          worth_cents: number | null;
+          worth_on: string | null;
           year: number | null;
         };
         ComputedFields: never;
         Insert: {
           asking_price_cents?: number | null;
+          bought_for_cents?: number | null;
           buyer_id?: string | null;
           colour?: string | null;
           created_at?: string;
@@ -967,10 +971,13 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           vin?: string | null;
+          worth_cents?: number | null;
+          worth_on?: string | null;
           year?: number | null;
         };
         Update: {
           asking_price_cents?: number | null;
+          bought_for_cents?: number | null;
           buyer_id?: string | null;
           colour?: string | null;
           created_at?: string;
@@ -1001,6 +1008,8 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           vin?: string | null;
+          worth_cents?: number | null;
+          worth_on?: string | null;
           year?: number | null;
         };
         Relationships: [

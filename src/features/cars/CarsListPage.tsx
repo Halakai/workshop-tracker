@@ -165,10 +165,21 @@ function Ours({ cars }: { cars: Car[] }) {
   const visible = cars
     .filter((c) => filter === 'all' || (filter === 'workshop' ? c.owner_kind === 'workshop' : c.owner_member_id === filter))
     .sort((a, b) => a.make.localeCompare(b.make) || a.model.localeCompare(b.model));
+  const valued = visible.filter((c) => c.worth_cents != null);
+  const worth = valued.reduce((s, c) => s + (c.worth_cents ?? 0), 0);
 
   return (
     <>
-      <p className="text-sm text-muted-foreground">The workshop’s own vehicles and our private cars.</p>
+      <p className="text-sm text-muted-foreground">
+        {valued.length > 0 ? (
+          <>
+            {visible.length} vehicle{visible.length === 1 ? '' : 's'} · worth <span className="font-semibold text-foreground">{formatMoney(worth)}</span>
+            {valued.length < visible.length && ` (${valued.length} with a value)`}
+          </>
+        ) : (
+          'The workshop’s own vehicles and our private cars.'
+        )}
+      </p>
       {filters.length > 2 && <Chips filters={filters} value={filter} onChange={setFilter} />}
       <CarList
         cars={visible}

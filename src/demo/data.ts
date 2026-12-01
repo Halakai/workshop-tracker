@@ -57,6 +57,9 @@ const car = (ref: string, values: Row): Row => ({
   owner_contact: null,
   for_sale: true,
   is_private: false,
+  bought_for_cents: null,
+  worth_cents: null,
+  worth_on: null,
   ...stamps(40),
   ...values,
 });
@@ -66,8 +69,8 @@ const cars: Row[] = [
   car('CAR-002', { make: 'Škoda', model: 'Octavia', generation: 'II (1Z)', year: 2008, engine: '1.9 TDI 77 kW (105 HP)', plate: 'ČK555CD', status: 'listed', asking_price_cents: 420000 }),
   car('CAR-001', { make: 'BMW', model: '3 Series', generation: 'E46', year: 2003, engine: '320d 2.0 110 kW (150 HP)', plate: null, status: 'sold', sale_date: day(60), buyer: contact(0), settled_at: `${day(50)}T09:00:00Z` }),
   // the workshop's own van, a private car of yours, the partner's car, and two customers' cars
-  car('CAR-004', { make: 'Volkswagen', model: 'Caddy', generation: null, year: 2009, engine: '1.9 TDI 77 kW (105 HP)', plate: 'ZG4455RA', for_sale: false, colour: 'White', mileage_km: 301000 }),
-  car('CAR-005', { make: 'Opel', model: 'Astra', generation: 'H', year: 2007, engine: '1.9 CDTI 88 kW (120 HP)', plate: 'ZG777IV', owner_kind: 'member', owner_member_id: ME, for_sale: false, is_private: true, seller_id: null, seller: null, mileage_km: 243500, colour: 'Black' }),
+  car('CAR-004', { make: 'Volkswagen', model: 'Caddy', generation: null, year: 2009, engine: '1.9 TDI 77 kW (105 HP)', plate: 'ZG4455RA', for_sale: false, colour: 'White', mileage_km: 301000, bought_for_cents: 350000, worth_cents: 320000, worth_on: day(30) }),
+  car('CAR-005', { make: 'Opel', model: 'Astra', generation: 'H', year: 2007, engine: '1.9 CDTI 88 kW (120 HP)', plate: 'ZG777IV', owner_kind: 'member', owner_member_id: ME, for_sale: false, is_private: true, seller_id: null, seller: null, mileage_km: 243500, colour: 'Black', bought_for_cents: 380000, worth_cents: 250000, worth_on: day(60) }),
   car('CAR-006', { make: 'Škoda', model: 'Octavia', generation: 'I (1U)', year: 2004, engine: '1.9 TDI 66 kW (90 HP)', plate: 'ZG100MK', owner_kind: 'member', owner_member_id: PARTNER, for_sale: false, seller_id: null, seller: null, mileage_km: 388000, ...stamps(70), created_by: PARTNER }),
   car('CAR-007', { make: 'Volkswagen', model: 'Passat', generation: 'B5.5 (3BG)', year: 2003, engine: '1.9 TDI 96 kW (130 HP)', plate: 'VŽ987XY', colour: 'Blue', mileage_km: null, ...ownedBy(0), ...stamps(200) }),
   car('CAR-008', { make: 'Renault', model: 'Megane', generation: 'II', year: 2006, engine: '1.5 dCi 78 kW (106 HP)', plate: 'KR321EF', colour: 'Red', mileage_km: null, ...ownedBy(1), ...stamps(6) }),
@@ -76,7 +79,7 @@ const car_summaries: Row[] = [
   { car_id: cars[0].id, purchase_cents: 90000, stock_cents: 8200, parts_cents: 21500, other_costs_cents: 4300, sale_cents: 0, sale_count: 0 },
   { car_id: cars[1].id, purchase_cents: 260000, stock_cents: 4100, parts_cents: 38000, other_costs_cents: 9000, sale_cents: 0, sale_count: 0 },
   { car_id: cars[2].id, purchase_cents: 180000, stock_cents: 6000, parts_cents: 42000, other_costs_cents: 7000, sale_cents: 310000, sale_count: 1 },
-  { car_id: cars[3].id, purchase_cents: 350000, stock_cents: 3200, parts_cents: 0, other_costs_cents: 25000, sale_cents: 0, sale_count: 0 },
+  { car_id: cars[3].id, purchase_cents: 0, stock_cents: 3200, parts_cents: 14000, other_costs_cents: 25000, sale_cents: 0, sale_count: 0 },
 ];
 
 const job = (ref: string, customer: number, values: Row): Row => ({
@@ -313,6 +316,12 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   car_generations,
   activity_log,
   car_manuals: [],
+  expense_categories: ['Registration / transfer', 'Technical inspection', 'Transport / towing', 'Ads', 'Insurance', 'Tools', 'Other'].map((name, i) => ({
+    id: id(),
+    name,
+    sort_order: (i + 1) * 10,
+    ...stamps(200),
+  })),
   service_types,
   car_services,
   car_parts,

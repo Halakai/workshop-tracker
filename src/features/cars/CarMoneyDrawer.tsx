@@ -9,7 +9,7 @@ import { Loader2, Trash2 } from 'lucide-react';
 import { FormDrawer } from '@/components/FormDrawer';
 import { SuffixInput } from '@/components/SuffixInput';
 import { SuggestionInput } from '@/components/SuggestionInput';
-import { PayerPicker } from '@/components/PayerPicker';
+import { NOT_THROUGH_APP, PayerPicker } from '@/components/PayerPicker';
 import { DateField } from '@/components/DateField';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,7 @@ import { syncErrorMessage } from '@/lib/errors';
 import { getLastPayer, setLastPayer, useAccounts, usePayerOptions } from '@/features/money/accounts';
 import { useExpenseCategories } from '@/features/catalog/api';
 import { newSupplierHint, useSuppliers } from '@/features/inventory/api';
-import { useDeleteCarTransaction, useSaveCarTransaction, type Car, type CarMoneyRow } from './api';
+import { useDeleteCarTransaction, useSaveCarTransaction, useUpdateCar, type Car, type CarMoneyRow } from './api';
 import { AttachmentStrip } from '@/features/files/AttachmentStrip';
 
 export type CarMoneyKind = 'purchase' | 'part' | 'cost';
@@ -69,7 +69,11 @@ function CarMoneyForm({ car, kind, row, serviceId, onDone }: { car: Car; kind: C
   const [service, setService] = useState<string>(row ? (row.service_id ?? '') : (serviceId ?? ''));
   const save = useSaveCarTransaction();
   const remove = useDeleteCarTransaction();
+  const updateCar = useUpdateCar();
   const lastPayer = getLastPayer();
+  // the workshop's own vehicle may have been bought outside the app (only a record, no money moves)
+  const outsideOffered = kind === 'purchase' && car.owner_kind === 'workshop' && !car.for_sale;
+  const boughtOutside = outsideOffered && !row && car.bought_for_cents != null;
 
   const schema = useMemo(
     () =>
@@ -91,9 +95,9 @@ function CarMoneyForm({ car, kind, row, serviceId, onDone }: { car: Car; kind: C
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
-      amount: row ? centsToInput(row.amount_cents) : '',
-      paidBy: row?.from_account_id ?? (payers.some((p) => p.accountId === lastPayer) ? lastPayer : null),
-      date: row?.occurred_on ?? todayIso(),
+      amount: row ? centsToInput(row.amount_cents) : boughtOutside ? centsToInput(car.bought_for_cents!) : '',
+      paidBy: row?.from_account_id ?? (boughtOutside ? NOT_THROUGH_APP : payers.some((p) => p.accountId === lastPayer) ? lastPayer : null),
+      date: row?.occurred_on ?? (boughtOutside ? car.purchase_date : todayIso()),
       description: row?.description ?? '',
       counterparty: row?.counterparty ?? (kind === 'purchase' ? (car.seller?.name ?? '') : ''),
       categoryId: row?.expense_category_id ?? '',
@@ -107,6 +111,14 @@ function CarMoneyForm({ car, kind, row, serviceId, onDone }: { car: Car; kind: C
     const external = accounts.data?.find((a) => a.kind === 'external');
     if (!external) return;
     try {
+      if (v.paidBy === NOT_THROUGH_APP) {
+        // the money entry goes first: a vehicle is bought either through the app or outside it
+        if (row) await remove.mutateAsync(row);
+        await updateCar.mutateAsync({ id: car.id, values: { bought_for_cents: parseMoney(v.amount)!, purchase_date: v.date } });
+        toast.success('Saved');
+        onDone();
+        return;
+      }
       await save.mutateAsync({
         id: row?.id,
         values: {
@@ -171,8 +183,11 @@ function CarMoneyForm({ car, kind, row, serviceId, onDone }: { car: Car; kind: C
           <Controller
             control={form.control}
             name="paidBy"
-            render={({ field }) => <PayerPicker options={payers} value={field.value} onChange={field.onChange} />}
+            render={({ field }) => <PayerPicker options={payers} value={field.value} onChange={field.onChange} outside={outsideOffered} />}
           />
+          {form.watch('paidBy') === NOT_THROUGH_APP && (
+            <FieldDescription>Only a record: no money moves. If the vehicle is ever sold, all the sale money counts.</FieldDescription>
+          )}
           <FieldError errors={[err.paidBy]} />
         </Field>
         {kind === 'part' && (
@@ -237,6 +252,26 @@ function CarMoneyForm({ car, kind, row, serviceId, onDone }: { car: Car; kind: C
             }}
           >
             <Trash2 /> Delete
+          </ConfirmButton>
+        )}
+        {boughtOutside && (
+          <ConfirmButton
+            variant="ghost"
+            className="text-destructive"
+            title="Remove the purchase price?"
+            description="Only the record goes; no money moved for it."
+            confirmLabel="Remove"
+            onConfirm={async () => {
+              try {
+                await updateCar.mutateAsync({ id: car.id, values: { bought_for_cents: null } });
+                toast.success('Removed');
+                onDone();
+              } catch (e) {
+                toast.error(syncErrorMessage(e));
+              }
+            }}
+          >
+            <Trash2 /> Remove
           </ConfirmButton>
         )}
       </FieldGroup>
