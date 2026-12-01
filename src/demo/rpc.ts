@@ -31,7 +31,7 @@ const DEFAULTS: Record<string, () => Row> = {
     worth_on: null,
     status_changed_at: new Date().toISOString(),
   }),
-  car_services: () => ({ mileage_km: null, service_type_id: null, description: null, garage: null, labor_cents: null, notes: null, kind: 'service', paid_by: null }),
+  car_services: () => ({ mileage_km: null, service_type_id: null, description: null, garage: null, labor_cents: null, notes: null, kind: 'service', paid_by: null, next_due_on: null, next_due_km: null }),
   transactions: () => ({ car_id: null, job_id: null, service_id: null, made_by_service_id: null, settlement_id: null, counterparty: null, description: null, currency: 'EUR', expense_category_id: null, occurred_on: today() }),
   job_lines: () => ({
     qty: 1,
@@ -275,6 +275,8 @@ function saveCarService(a: Row): string {
     problem: text(e.problem),
     system: e.system ?? null,
     paid_by: car.owner_kind === 'workshop' ? (a.p_paid_by ?? null) : null,
+    next_due_on: e.next_due_on ?? null,
+    next_due_km: e.next_due_km ?? null,
   };
   let s = a.p_id ? byId('car_services', a.p_id) : undefined;
   if (s) demoUpdate('car_services', s, values);

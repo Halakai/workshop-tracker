@@ -148,6 +148,15 @@ describe('entries', () => {
     }
   });
 
+  it('keep what’s due next (R7-4)', async () => {
+    const car = await privateCar();
+    const { data: id } = await save({ carId: car.id, entry: { kind: 'service', performed_on: today, mileage_km: 243500, next_due_on: '2027-12-01', next_due_km: 258500 } });
+    const { data: entry } = await service.from('car_services').select('next_due_on, next_due_km').eq('id', id!).single();
+    expect(entry).toEqual({ next_due_on: '2027-12-01', next_due_km: 258500 });
+    await save({ id: id!, carId: car.id, entry: { kind: 'service', performed_on: today } });
+    expect((await service.from('car_services').select('next_due_on, next_due_km').eq('id', id!).single()).data).toEqual({ next_due_on: null, next_due_km: null });
+  });
+
   it('a settled car’s entries stay as they are', async () => {
     const car = await addCar({});
     const { data: id } = await save({ carId: car.id, entry: { kind: 'service', performed_on: today } });

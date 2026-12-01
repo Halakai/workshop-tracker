@@ -292,18 +292,20 @@ const service = (car: Row, ago: number, values: Row): Row => ({
   cover: null,
   problem: null,
   system: null,
+  next_due_on: null,
+  next_due_km: null,
   ...stamps(ago),
   ...values,
 });
 const [astra, van, passat] = [cars[4], cars[3], cars[6]];
 const yearAfter = (ago: number) => day(ago - 365);
 const car_services: Row[] = [
-  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Checked the brakes and the coolant, all good' }),
-  service(astra, 30, { kind: 'tyres', mileage_km: 241500, garage: 'Vulkanizer Horvat' }),
+  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Checked the brakes and the coolant, all good', next_due_km: 256800, next_due_on: day(25 - 365) }),
+  service(astra, 30, { kind: 'tyres', mileage_km: 241500, garage: 'Vulkanizer Horvat', next_due_on: '2027-04-15' }),
   service(astra, 340, { kind: 'inspection', mileage_km: 216000, garage: 'STP Zagreb', result: 'passed', valid_until: yearAfter(340) }),
   service(astra, 338, { kind: 'insurance', garage: 'Croatia osiguranje', cover: 'ao', policy_number: 'AO-2025-114477', valid_from: day(338), valid_until: yearAfter(338) }),
   service(van, 12, { kind: 'repair', mileage_km: 300800, system: 'brakes', problem: 'Brakes squealing, front pads worn down', description: 'Front pads and discs', paid_by: WALLET }),
-  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač' }),
+  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač', next_due_km: 250000 }),
 ];
 // what the entries are made of
 const entryLine = (s: Row, values: Row): Row => ({

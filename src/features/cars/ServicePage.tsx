@@ -24,7 +24,7 @@ import { AttachmentStrip } from '@/features/files/AttachmentStrip';
 import { useCar, type Car, type CarMoneyRow, type CarStockRow } from './api';
 import { CarMoneyDrawer, type CarMoneyKind } from './CarMoneyDrawer';
 import { UseOnCarDrawer } from './CarStockDrawers';
-import { ENTRY_ICONS } from './EntryFormPage';
+import { ENTRY_ICONS } from './entryIcons';
 import { serviceTitle, useCarServices, useDeleteService, useFileCost, useRemoveStockLine, useServiceMoney, type CarService, type EntryLine } from './services';
 import { useOwnerPeople } from './owners';
 

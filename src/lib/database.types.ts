@@ -856,6 +856,8 @@ export type Database = {
           kind: string;
           labor_cents: number | null;
           mileage_km: number | null;
+          next_due_km: number | null;
+          next_due_on: string | null;
           notes: string | null;
           paid_by: string | null;
           performed_on: string;
@@ -882,6 +884,8 @@ export type Database = {
           kind?: string;
           labor_cents?: number | null;
           mileage_km?: number | null;
+          next_due_km?: number | null;
+          next_due_on?: string | null;
           notes?: string | null;
           paid_by?: string | null;
           performed_on?: string;
@@ -907,6 +911,8 @@ export type Database = {
           kind?: string;
           labor_cents?: number | null;
           mileage_km?: number | null;
+          next_due_km?: number | null;
+          next_due_on?: string | null;
           notes?: string | null;
           paid_by?: string | null;
           performed_on?: string;

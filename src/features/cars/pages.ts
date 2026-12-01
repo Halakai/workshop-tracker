@@ -5,3 +5,4 @@ export { CarFormPage } from './CarFormPage';
 export { ServicePage } from './ServicePage';
 export { PartFormPage } from './PartFormPage';
 export { EntryFormPage } from './EntryFormPage';
+export { DuePage } from './DuePage';

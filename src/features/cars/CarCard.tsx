@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { CalendarClock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { carStatusLabel, carTitle, hasWorkshopMoney, type CarStatus, type OwnerPeople } from '@/domain/cars';
 import { formatMoney } from '@/domain/money';
@@ -9,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { CarLogo } from '@/components/CarLogo';
 import type { Car } from './api';
 import { OwnerBadge } from './owners';
+import { dueSummary, type CarDue } from './due';
 
 const STATUS_STYLES: Record<CarStatus, string> = {
   bought: 'bg-secondary text-secondary-foreground',
@@ -41,11 +43,19 @@ export interface LastJob {
   count: number;
 }
 
-export function CarCard({ car, people, lastJob }: { car: Car; people?: Pick<OwnerPeople, 'members' | 'meId'>; lastJob?: LastJob }) {
+export function CarCard({ car, people, lastJob, due }: { car: Car; people?: Pick<OwnerPeople, 'members' | 'meId'>; lastJob?: LastJob; due?: CarDue }) {
   const { totals } = car;
   const workshop = hasWorkshopMoney(car);
+  // what's due, when it's soon or overdue
+  const urgent = due && due.state !== 'later' ? due : null;
   return (
     <Link to={`/cars/${car.id}`} className="flex flex-col gap-2 rounded-xl border bg-card p-4 active:bg-muted">
+      {urgent && (
+        <p className={cn('-mt-1 flex items-center gap-1.5 text-xs font-medium', urgent.state === 'overdue' ? 'text-destructive' : 'text-warning')}>
+          <CalendarClock className="size-3.5 shrink-0" />
+          <span className="truncate">{dueSummary(urgent)}</span>
+        </p>
+      )}
       <div className="flex items-start gap-3">
         <CarLogo make={car.make} />
         <div className="min-w-0 flex-1">

@@ -16,7 +16,7 @@ import { jobDate, useJobWorkKinds, type Job } from '@/features/jobs/api';
 import { workKindLabel } from '@/domain/work';
 import type { Car } from './api';
 import { serviceTitle, useCarParts, useCarServices, useServiceMoney } from './services';
-import { ENTRY_ICONS } from './EntryFormPage';
+import { ENTRY_ICONS } from './entryIcons';
 import type { EntryKind } from '@/domain/carEntries';
 
 interface Entry {

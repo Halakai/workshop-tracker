@@ -246,6 +246,7 @@ function useInvalidate() {
       queryClient.invalidateQueries({ queryKey: ['items'] }),
       queryClient.invalidateQueries({ queryKey: ['entry-prices'] }),
       queryClient.invalidateQueries({ queryKey: ['car-service-garages'] }),
+      queryClient.invalidateQueries({ queryKey: ['due-entries'] }),
     ]);
 }
 

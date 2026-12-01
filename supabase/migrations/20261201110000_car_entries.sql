@@ -28,7 +28,14 @@ alter table public.car_services
   add column cover text check (cover in ('ao', 'kasko', 'ao_kasko')),
   -- repair: what was wrong and where
   add column problem text check (problem is null or char_length(problem) <= 2000),
-  add column system text check (system in ('engine', 'gearbox', 'brakes', 'suspension', 'electrics', 'exhaust', 'cooling', 'body', 'other'));
+  add column system text check (system in ('engine', 'gearbox', 'brakes', 'suspension', 'electrics', 'exhaust', 'cooling', 'body', 'other')),
+  -- R7-4: what's due next (a service at a mileage and/or a date, the next tyre swap); inspection and insurance are
+  -- due when they stop being valid. The newest entry of a kind is the car's reminder for it.
+  add column next_due_on date,
+  add column next_due_km integer check (next_due_km >= 0);
+
+-- an entry says what it was through its kind, fields and lines; a type or description is no longer required
+alter table public.car_services drop constraint car_services_what;
 
 -- old services: sorted by their type
 update public.car_services s
@@ -216,14 +223,15 @@ begin
   if p_id is null then
     insert into public.car_services
       (car_id, kind, performed_on, mileage_km, service_type_id, description, garage, notes, result, defects, valid_from,
-       valid_until, policy_number, cover, problem, system, paid_by)
+       valid_until, policy_number, cover, problem, system, paid_by, next_due_on, next_due_km)
     values
       (p_car_id, v_kind, v_date, v_km, (p_entry ->> 'service_type_id')::uuid, nullif(btrim(coalesce(p_entry ->> 'description', '')), ''),
        v_garage, nullif(btrim(coalesce(p_entry ->> 'notes', '')), ''), p_entry ->> 'result',
        nullif(btrim(coalesce(p_entry ->> 'defects', '')), ''), (p_entry ->> 'valid_from')::date, (p_entry ->> 'valid_until')::date,
        nullif(btrim(coalesce(p_entry ->> 'policy_number', '')), ''), p_entry ->> 'cover',
        nullif(btrim(coalesce(p_entry ->> 'problem', '')), ''), p_entry ->> 'system',
-       case when v_car.owner_kind = 'workshop' then p_paid_by end)
+       case when v_car.owner_kind = 'workshop' then p_paid_by end,
+       (p_entry ->> 'next_due_on')::date, (p_entry ->> 'next_due_km')::integer)
     returning id into v_id;
   else
     update public.car_services
@@ -233,7 +241,8 @@ begin
         defects = nullif(btrim(coalesce(p_entry ->> 'defects', '')), ''), valid_from = (p_entry ->> 'valid_from')::date,
         valid_until = (p_entry ->> 'valid_until')::date, policy_number = nullif(btrim(coalesce(p_entry ->> 'policy_number', '')), ''),
         cover = p_entry ->> 'cover', problem = nullif(btrim(coalesce(p_entry ->> 'problem', '')), ''), system = p_entry ->> 'system',
-        paid_by = case when v_car.owner_kind = 'workshop' then p_paid_by end
+        paid_by = case when v_car.owner_kind = 'workshop' then p_paid_by end,
+        next_due_on = (p_entry ->> 'next_due_on')::date, next_due_km = (p_entry ->> 'next_due_km')::integer
     where id = p_id and car_id = p_car_id
     returning id into v_id;
     if v_id is null then

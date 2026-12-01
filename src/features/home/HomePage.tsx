@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { BookOpen, Car, ChevronRight, DatabaseBackup, Hammer, Package, Search, Wallet, Wrench, type LucideIcon } from 'lucide-react';
+import { BookOpen, CalendarClock, Car, ChevronRight, DatabaseBackup, Hammer, Package, Search, Wallet, Wrench, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageBody, PageHeader } from '@/components/PageHeader';
@@ -12,6 +12,8 @@ import { useCurrentProfile } from '@/features/auth/profiles';
 import { itemIsLow, useItems } from '@/features/inventory/api';
 import { useWalletBalance } from '@/features/money/api';
 import { useCars } from '@/features/cars/api';
+import { dueSummary, useDue } from '@/features/cars/due';
+
 import { useJobs } from '@/features/jobs/api';
 import { useSettings } from '@/features/settings/api';
 import { useTools } from '@/features/tools/api';
@@ -62,6 +64,7 @@ export function HomePage() {
         )}
 
         <nav className="grid grid-cols-2 gap-3 pc:grid-cols-3" aria-label="Areas">
+          <DueTile />
           <Tile to="/cars" icon={Car} label="Cars" note={cars.data && `${activeCars} in progress`} />
           <Tile
             to="/jobs"
@@ -96,6 +99,42 @@ export function HomePage() {
         <AddNew />
       </PageBody>
     </>
+  );
+}
+
+/** What's due on the cars: overdue and soon, with the most urgent ones named (R7-4). A full row of its own. */
+function DueTile() {
+  const { items, ready } = useDue();
+  const overdue = items.filter((i) => i.state === 'overdue');
+  const soon = items.filter((i) => i.state === 'soon');
+  const urgent = [...overdue, ...soon].slice(0, 3);
+  return (
+    <Link to="/due" className="col-span-2 flex flex-col gap-2 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50 active:bg-muted pc:col-span-3">
+      <span className="flex items-center gap-3">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+          <CalendarClock className="size-7 text-primary" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-lg leading-tight font-semibold">Due</span>
+          <span className="block truncate text-sm text-muted-foreground">
+            {!ready ? <Skeleton className="mt-1 inline-block h-4 w-32" /> : urgent.length === 0 ? (items.length ? `Nothing soon · ${items.length} later` : 'Nothing to remind yet') : [overdue.length && `${overdue.length} overdue`, soon.length && `${soon.length} soon`].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+      </span>
+      {urgent.length > 0 && (
+        <ul className="flex flex-col gap-1 border-t pt-2 text-sm">
+          {urgent.map((i) => (
+            <li key={i.entryId} className="flex items-baseline gap-2">
+              <span className={cn('size-2 shrink-0 translate-y-[-1px] rounded-full', i.state === 'overdue' ? 'bg-destructive' : 'bg-warning')} />
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-medium">{i.car.plate ?? i.car.ref}</span> · {dueSummary(i)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Link>
   );
 }
 

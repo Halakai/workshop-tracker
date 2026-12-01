@@ -12,6 +12,7 @@ import { compact, fold } from '@/domain/search';
 import { cn } from '@/lib/utils';
 import { jobDate, useJobsByCar } from '@/features/jobs/api';
 import { useCars, type Car } from './api';
+import { useCarDue } from './due';
 import { CarCard, type LastJob } from './CarCard';
 import { useOwnerPeople } from './owners';
 
@@ -262,12 +263,13 @@ function CarList({
   lastJobs?: Map<string, LastJob>;
   empty: ReactNode;
 }) {
+  const due = useCarDue();
   if (cars.length === 0) return <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">{empty}</div>;
   return (
     <ul className="flex flex-col gap-2">
       {cars.map((car) => (
         <li key={car.id}>
-          <CarCard car={car} people={people} lastJob={lastJobs?.get(car.id)} />
+          <CarCard car={car} people={people} lastJob={lastJobs?.get(car.id)} due={due.get(car.id)} />
         </li>
       ))}
     </ul>

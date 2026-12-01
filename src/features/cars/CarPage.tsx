@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   Banknote,
+  CalendarClock,
   BookOpen,
   Car as CarIcon,
   ChevronRight,
@@ -57,7 +58,8 @@ import { StatusDrawer } from './StatusDrawer';
 import { PickReturnDrawer, ReturnToStockDrawer, UseOnCarDrawer } from './CarStockDrawers';
 import { CarHistory, CarParts } from './CarHistory';
 import { ValueDrawer } from './ValueDrawer';
-import { ENTRY_ICONS } from './EntryFormPage';
+import { ENTRY_ICONS } from './entryIcons';
+import { dueSummary, useDue } from './due';
 import { ENTRY_KINDS, type EntryKind } from '@/domain/carEntries';
 import { serviceTitle, useCarServices, type CarService } from './services';
 import { OwnerBadge, useOwnerPeople } from './owners';
@@ -127,6 +129,7 @@ function CarView({ car }: { car: Car }) {
   const [editingShares, setEditingShares] = useState(false);
   const [valueOpen, setValueOpen] = useState(false);
   const valued = keepsValue(car);
+  const carDue = useDue().items.filter((d) => d.carId === car.id);
 
   const status = car.status as CarStatus;
   const settled = Boolean(car.settled_at);
@@ -267,6 +270,24 @@ function CarView({ car }: { car: Car }) {
             />
           )}
         </div>
+
+        {/* what's due on it (R7-4), most urgent first */}
+        {carDue.length > 0 && (
+          <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
+            {carDue.map((d) => {
+              const DueIcon = ENTRY_ICONS[d.kind] ?? CalendarClock;
+              return (
+                <li key={d.entryId}>
+                  <Link to={`/cars/${car.id}/services/${d.entryId}`} className="flex items-center gap-3 px-4 py-2.5 text-sm active:bg-muted">
+                    <DueIcon className={cn('size-4 shrink-0', d.state === 'overdue' ? 'text-destructive' : d.state === 'soon' ? 'text-warning' : 'text-muted-foreground')} />
+                    <span className={cn('min-w-0 flex-1', d.state === 'overdue' && 'font-medium text-destructive')}>{dueSummary(d)}</span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
         {customer && car.owner_contact && (
           <div className="flex items-center gap-3 rounded-xl border px-4 py-2.5">

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
-import { ClipboardCheck, Disc3, Hammer, Loader2, Package, Plus, ShieldCheck, Wrench, X, type LucideIcon } from 'lucide-react';
+import { Loader2, Package, Plus, X } from 'lucide-react';
 import { PageBody, PageHeader } from '@/components/PageHeader';
 import { SuffixInput } from '@/components/SuffixInput';
 import { SuggestionInput } from '@/components/SuggestionInput';
@@ -17,6 +17,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegen
 import { carTitle } from '@/domain/cars';
 import { addYears, COVERS, ENTRY_KINDS, INSPECTION_FEES, ITEM_SOURCES, REPAIR_SYSTEMS, TYRE_JOBS, type EntryKind, type NamePrices } from '@/domain/carEntries';
 import { latestMileage } from '@/domain/carServices';
+import { nextServiceDefaults, nextSwapDate } from '@/domain/due';
 import { partSummary } from '@/domain/carParts';
 import { centsToInput, formatMoney, parseMoney } from '@/domain/money';
 import { todayIso } from '@/domain/dates';
@@ -31,6 +32,7 @@ import { stockOf, unitOf, type Item } from '@/features/inventory/api';
 import { useJobsByCar } from '@/features/jobs/api';
 import { useCar, type Car } from './api';
 import { ItemPicker } from './CarStockDrawers';
+import { ENTRY_ICONS } from './entryIcons';
 import {
   useCarParts,
   useCarServices,
@@ -46,13 +48,6 @@ import {
 
 const chip = 'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
 
-export const ENTRY_ICONS: Record<EntryKind, LucideIcon> = {
-  service: Wrench,
-  inspection: ClipboardCheck,
-  insurance: ShieldCheck,
-  tyres: Disc3,
-  repair: Hammer,
-};
 
 /** A new entry (/cars/:id/entries/new?kind=…) or a change to one (/cars/:id/services/:serviceId/edit). */
 export function EntryFormPage() {
@@ -239,6 +234,28 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
     ...(services.data ?? []).map((s) => ({ km: s.mileage_km, date: s.performed_on })),
   ]);
 
+  // what's due next (R7-4): a service at a mileage and/or a date, the next tyre swap. It follows the form until
+  // it is changed by hand.
+  const [remind, setRemind] = useState(entry ? Boolean(entry.next_due_on || entry.next_due_km != null) : true);
+  const [nextOn, setNextOn] = useState(entry?.next_due_on ?? '');
+  const [nextKm, setNextKm] = useState(entry?.next_due_km != null ? String(entry.next_due_km) : '');
+  const [nextTouched, setNextTouched] = useState(Boolean(entry));
+  const previousService = (services.data ?? []).find((s) => s.kind === 'service' && s.id !== entry?.id && (s.next_due_on || s.next_due_km != null));
+  const seasonOn = newTyres ? tyre.season : swapping ? String((sets.find((s) => s.id === setOn)?.details as Record<string, unknown> | undefined)?.season ?? '') : '';
+  const kmNow = mileage.trim() ? Number(mileage.replace(/\s/g, '')) : (mileagePoint?.km ?? null);
+  useEffect(() => {
+    if (nextTouched) return;
+    if (kind === 'service') {
+      const d = nextServiceDefaults({ date, km: Number.isFinite(kmNow) ? kmNow : null, previous: previousService });
+      setNextOn(d.date);
+      setNextKm(d.km != null ? String(d.km) : '');
+    } else if (kind === 'tyres') {
+      setNextOn(nextSwapDate(seasonOn, date) ?? '');
+      setNextKm('');
+    }
+  }, [nextTouched, kind, date, kmNow, previousService, seasonOn]);
+  const remindable = kind === 'service' || kind === 'tyres';
+
   // what it all comes to
   const itemsIn = items.filter((i) => i.checked);
   const stockCost = (i: ItemRow) => {
@@ -357,6 +374,8 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
           cover: kind === 'insurance' ? cover : null,
           problem: kind === 'repair' ? problem : null,
           system: kind === 'repair' ? system || null : null,
+          next_due_on: remindable && remind ? nextOn || null : null,
+          next_due_km: kind === 'service' && remind && /^\d{1,7}$/.test(nextKm.replace(/\s/g, '')) ? Number(nextKm.replace(/\s/g, '')) : null,
         },
         lines,
         paidBy: workshop ? paidBy : null,
@@ -514,7 +533,7 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
               <PricedList title="Fees" rows={priced} prices={prices} onChange={setPriced} addLabel="Another fee" addKind="fee" />
               <Field>
                 <FieldLabel htmlFor="entry-until">Valid until</FieldLabel>
-                <DateField id="entry-until" value={validUntil} onChange={setValidUntil} />
+                <DateField id="entry-until" max={null} value={validUntil} onChange={setValidUntil} />
                 <FieldDescription>When the next inspection and registration are due.</FieldDescription>
               </Field>
             </>
@@ -540,11 +559,11 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
               <div className="grid grid-cols-2 gap-3">
                 <Field>
                   <FieldLabel htmlFor="entry-from">Valid from</FieldLabel>
-                  <DateField id="entry-from" value={validFrom} onChange={(d) => (validUntil === addYears(validFrom) && setValidUntil(addYears(d)), setValidFrom(d))} />
+                  <DateField id="entry-from" max={null} value={validFrom} onChange={(d) => (validUntil === addYears(validFrom) && setValidUntil(addYears(d)), setValidFrom(d))} />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="entry-until">Valid until</FieldLabel>
-                  <DateField id="entry-until" value={validUntil} onChange={setValidUntil} />
+                  <DateField id="entry-until" max={null} value={validUntil} onChange={setValidUntil} />
                 </Field>
               </div>
             </>
@@ -640,6 +659,39 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
                 </Button>
               </FieldSet>
             </>
+          )}
+
+          {remindable && (
+            <FieldSet>
+              <FieldLegend>{kind === 'service' ? 'Next service' : 'Next swap'}</FieldLegend>
+              <label className="flex items-center gap-3">
+                <input type="checkbox" className="size-5 accent-primary" checked={remind} onChange={(e) => setRemind(e.target.checked)} />
+                <span className="text-sm">Remind us on Home</span>
+              </label>
+              {remind && (
+                <div className={cn('grid gap-3', kind === 'service' && 'grid-cols-2')}>
+                  {kind === 'service' && (
+                    <Field>
+                      <FieldLabel htmlFor="entry-next-km">At</FieldLabel>
+                      <SuffixInput id="entry-next-km" suffix="km" inputMode="numeric" value={nextKm} onChange={(e) => (setNextKm(e.target.value), setNextTouched(true))} />
+                    </Field>
+                  )}
+                  <Field>
+                    <FieldLabel htmlFor="entry-next-on">{kind === 'service' ? 'or by' : 'On'}</FieldLabel>
+                    <DateField id="entry-next-on" max={null} value={nextOn} placeholder="No date" onClear={() => (setNextOn(''), setNextTouched(true))} onChange={(d) => (setNextOn(d), setNextTouched(true))} />
+                  </Field>
+                </div>
+              )}
+              {remind && (
+                <FieldDescription>
+                  {kind === 'service'
+                    ? previousService
+                      ? 'Starts with this car’s own interval from its last service.'
+                      : 'Starts with 15 000 km or a year; change it to suit the car.'
+                    : 'Winter tyres come off on 15 April, summer ones on 15 November.'}
+                </FieldDescription>
+              )}
+            </FieldSet>
           )}
 
           {showsWork && (

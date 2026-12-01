@@ -92,9 +92,11 @@ describe('service types', () => {
 });
 
 describe('services', () => {
-  it('need a type or a description', async () => {
+  // R7-3: an entry says what it was through its kind, fields and lines (a type or description isn't needed)
+  it('are of a known kind', async () => {
     const car = await privateCar();
-    expect((await addService(car.id, { service_type_id: null })).error?.code).toBe('23514');
+    expect((await addService(car.id, { service_type_id: null, kind: 'spaceship' } as never)).error?.code).toBe('23514');
+    expect((await addService(car.id, { service_type_id: null })).error).toBeNull();
     expect((await addService(car.id, { service_type_id: null, description: 'Fixed the window regulator' })).error).toBeNull();
   });
 
