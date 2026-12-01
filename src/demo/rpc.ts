@@ -116,10 +116,24 @@ const RULES: Record<string, (row: Row, before: Row | null) => void> = {
   },
 };
 
-/** What happens after a change, per table (the database's AFTER triggers). */
-const AFTER: Record<string, (row: Row) => void> = {
-  job_lines: (row) => statusFromTicks(row.job_id),
+/**
+ * What happens after a change, per table (the database's AFTER triggers): the row as it is now, and as it was
+ * before (null for a new row; for a deleted row both are the row that went).
+ */
+const AFTER: Record<string, (row: Row, before: Row | null, deleted: boolean) => void> = {
+  job_lines: (row, before, deleted) => {
+    // a part leaving its work can leave only fitted parts: the work is done then
+    const left = deleted ? row.work_line_id : before && before.work_line_id !== row.work_line_id ? before.work_line_id : null;
+    if (left) workFollowsParts(left);
+    statusFromTicks(row.job_id);
+  },
 };
+
+function workFollowsParts(workId: unknown) {
+  const work = byId('job_lines', workId);
+  const parts = table('job_lines').filter((p) => p.work_line_id === workId);
+  if (work && !work.done_at && parts.length > 0 && parts.every((p) => p.done_at)) Object.assign(work, { done_at: new Date().toISOString(), done_by: DEMO_USER.id });
+}
 
 /** The job's status follows the ticks: all ticked → done; something open again → open. Paid jobs stay. */
 function statusFromTicks(jobId: unknown) {
@@ -134,7 +148,7 @@ function statusFromTicks(jobId: unknown) {
 /** Rows that go with a deleted row (the database's "on delete cascade" and "set null"). */
 const CASCADE: Record<string, (gone: Row) => void> = {
   transactions: (t) => {
-    DEMO_TABLES.job_lines = table('job_lines').filter((l) => l.transaction_id !== t.id);
+    demoDelete('job_lines', table('job_lines').filter((l) => l.transaction_id === t.id));
   },
   job_lines: (l) => {
     for (const p of table('job_lines')) if (p.work_line_id === l.id) p.work_line_id = null;
@@ -156,7 +170,7 @@ export function demoDelete(name: string, rows: Row[]): Row[] {
   DEMO_TABLES[name] = table(name).filter((r) => !rows.includes(r));
   for (const r of rows) {
     CASCADE[name]?.(r);
-    AFTER[name]?.(r);
+    AFTER[name]?.(r, r, true);
   }
   return rows;
 }
@@ -169,7 +183,7 @@ export function demoInsert(name: string, values: Row): Row {
   const row: Row = { id: newId(), created_at: now, created_by: DEMO_USER.id, updated_at: now, updated_by: DEMO_USER.id, ...DEFAULTS[name]?.(), ...values };
   RULES[name]?.(row, null);
   table(name).push(row);
-  AFTER[name]?.(row);
+  AFTER[name]?.(row, null, false);
   return row;
 }
 
@@ -178,7 +192,7 @@ export function demoUpdate(name: string, row: Row, values: Row): Row {
   const changed = { ...row, ...values, updated_at: new Date().toISOString(), updated_by: DEMO_USER.id };
   RULES[name]?.(changed, before);
   Object.assign(row, changed);
-  AFTER[name]?.(row);
+  AFTER[name]?.(row, before, false);
   return row;
 }
 

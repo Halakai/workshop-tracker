@@ -65,7 +65,8 @@ create index job_lines_work_line_idx on public.job_lines (work_line_id) where wo
 -- ---------------------------------------------------------------------------
 insert into public.job_lines (job_id, kind, description, qty, sale_price_cents, sort_order, done_at, created_by)
 select j.id, 'work',
-       left(btrim(split_part(j.description, E'\n', 1)), 200),
+       -- the first line of the job's text (or all of it when the first line is empty)
+       left(coalesce(nullif(btrim(split_part(j.description, E'\n', 1)), ''), btrim(j.description)), 200),
        1, j.labor_price_cents, -1,
        case when j.status in ('done', 'paid') then coalesce(j.done_on::timestamptz, j.updated_at) end,
        j.created_by
@@ -173,6 +174,30 @@ revoke all on function app.job_lines_status() from public;
 
 create trigger job_lines_status after insert or delete or update of done_at on public.job_lines
   for each row execute function app.job_lines_status();
+
+-- a part leaving its work (deleted, or put under another work) can leave only fitted parts: the work is done then
+create function app.job_work_follows_parts() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.work_line_id is null or (tg_op = 'UPDATE' and new.work_line_id is not distinct from old.work_line_id) then
+    return null;
+  end if;
+  update public.job_lines w
+  set done_at = now(), done_by = auth.uid()
+  where w.id = old.work_line_id and w.done_at is null
+    and exists (select 1 from public.job_lines p where p.work_line_id = w.id)
+    and not exists (select 1 from public.job_lines p where p.work_line_id = w.id and p.done_at is null);
+  return null;
+end;
+$$;
+revoke all on function app.job_work_follows_parts() from public;
+
+-- after job_lines_status (triggers run by name): ticking the work then moves the job on again
+create trigger job_lines_work_follows_parts after delete or update of work_line_id on public.job_lines
+  for each row execute function app.job_work_follows_parts();
 
 -- setting a job to done by hand ticks what isn't ticked yet
 create function app.jobs_done_ticks() returns trigger

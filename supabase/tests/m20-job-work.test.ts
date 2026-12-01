@@ -155,6 +155,35 @@ describe('ticks', () => {
     expect((await jobOf(job.id)).status).toBe('open');
   });
 
+  it('when the only part not fitted goes, its work is done (and the job with it)', async () => {
+    const job = await newJob();
+    const belt = await addWork(job.id, { description: uniqueText('Timing belt'), sale_price_cents: 12000 });
+    const kit = await addPart(job.id, 'Belt kit');
+    const extra = await addPart(job.id, 'Tensioner');
+    for (const p of [kit, extra]) await asMember.from('job_lines').update({ work_line_id: belt.id }).eq('id', p);
+    await tick(kit, true);
+    expect((await lineOf(belt.id)).done_at).toBeNull();
+
+    // deleting the bought part deletes its purchase and its line
+    const { transaction_id } = await lineOf(extra);
+    expect((await asMember.from('transactions').delete().eq('id', transaction_id!)).error).toBeNull();
+    expect((await lineOf(belt.id)).done_at).not.toBeNull();
+    expect(await jobOf(job.id)).toMatchObject({ status: 'done', done_on: today });
+
+    // the same when it moves to another work
+    const job2 = await newJob();
+    const a = await addWork(job2.id, { description: uniqueText('Brakes'), sale_price_cents: 5000 });
+    const b = await addWork(job2.id, { description: uniqueText('Oil'), sale_price_cents: 3000 });
+    const pads = await addPart(job2.id, 'Pads');
+    const filter = await addPart(job2.id, 'Filter');
+    for (const p of [pads, filter]) await asMember.from('job_lines').update({ work_line_id: a.id }).eq('id', p);
+    await tick(pads, true);
+    await asMember.from('job_lines').update({ work_line_id: b.id }).eq('id', filter);
+    expect((await lineOf(a.id)).done_at).not.toBeNull();
+    expect((await lineOf(b.id)).done_at).toBeNull();
+    expect((await jobOf(job2.id)).status).toBe('open');
+  });
+
   it('a part put under done work is fitted; other lines take no tick; a work belongs to its own job', async () => {
     const job = await newJob();
     const other = await newJob();
