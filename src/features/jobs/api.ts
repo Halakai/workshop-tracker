@@ -6,6 +6,7 @@ import { jobTotals, type JobMoney } from '@/domain/jobs';
 import { returnDelta, onCar, issueDelta, type StockDelta } from '@/domain/stock';
 import { toMilli } from '@/domain/quantity';
 import type { Cents } from '@/domain/money';
+import { hourlyPrice, workStats, type PriceMode, type WorkKind } from '@/domain/work';
 import { stockOf } from '@/features/inventory/api';
 import { STALE_STOCK } from '@/features/inventory/rpc';
 import { toAddJobStockLineArgs, toRemoveJobStockLineArgs } from './rpc';
@@ -121,6 +122,8 @@ function useInvalidateJob() {
       queryClient.invalidateQueries({ queryKey: ['movements'] }),
       // a part bought for the job can add a supplier to the list
       queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
+      queryClient.invalidateQueries({ queryKey: ['work-lines'] }),
+      queryClient.invalidateQueries({ queryKey: ['work-types'] }),
     ]);
 }
 
@@ -292,6 +295,158 @@ export function useDeleteLine() {
       if (!data.length) throw new Error('This job is settled; it can’t be changed anymore.');
     },
     onSuccess: (_d, line) => invalidate(line.job_id),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Work items (docs/PLAN.md §14, R7-2)
+// ---------------------------------------------------------------------------
+
+/** The work done before, by name: type-ahead and its kind. */
+export function useWorkTypes() {
+  return useQuery({
+    queryKey: ['work-types'],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_types').select('*').order('name');
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+export type WorkType = NonNullable<ReturnType<typeof useWorkTypes>['data']>[number];
+
+/** Every work line's price and kind: last time's price, the lowest and highest asked, a job's kinds of work. */
+export function useWorkLines() {
+  return useQuery({
+    queryKey: ['work-lines'],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('job_lines')
+        .select('id, job_id, work_type_id, work_kind, qty, hourly_rate_cents, sale_price_cents, created_at')
+        .eq('kind', 'work');
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+export function useWorkStats() {
+  const lines = useWorkLines();
+  return useMemo(() => workStats(lines.data ?? []), [lines.data]);
+}
+
+/** The kinds of work of each job (Service · Tyres), for a car's history. */
+export function useJobWorkKinds() {
+  const lines = useWorkLines();
+  return useMemo(() => {
+    const byJob = new Map<string, WorkKind[]>();
+    for (const l of lines.data ?? []) {
+      if (!l.work_kind) continue;
+      const kinds = byJob.get(l.job_id) ?? [];
+      if (!kinds.includes(l.work_kind as WorkKind)) byJob.set(l.job_id, [...kinds, l.work_kind as WorkKind]);
+    }
+    return byJob;
+  }, [lines.data]);
+}
+
+export interface WorkLineValues {
+  name: string;
+  kind: WorkKind | null;
+  mode: PriceMode;
+  /** hourly */
+  hoursMilli: number;
+  rateCents: Cents;
+  /** fixed */
+  priceCents: Cents;
+}
+
+export function useSaveWorkLine() {
+  const invalidate = useInvalidateJob();
+  return useMutation({
+    mutationFn: async ({ lineId, jobId, values: v }: { lineId?: string; jobId: string; values: WorkLineValues }) => {
+      const hourly = v.mode === 'hourly';
+      const row = {
+        description: v.name.trim(),
+        work_kind: v.kind,
+        qty: hourly ? v.hoursMilli / 1000 : 1,
+        hourly_rate_cents: hourly ? v.rateCents : null,
+        // the database works out hours × rate itself; this is what it will come to
+        sale_price_cents: hourly ? hourlyPrice(v.hoursMilli, v.rateCents) : v.priceCents,
+        unit: hourly ? 'h' : null,
+      };
+      if (lineId) {
+        const { data, error } = await supabase.from('job_lines').update(row).eq('id', lineId).select();
+        if (error) throw error;
+        if (!data.length) throw new Error('This job is settled; it can’t be changed anymore.');
+        return data[0];
+      }
+      const { data, error } = await supabase
+        .from('job_lines')
+        .insert({ ...row, job_id: jobId, kind: 'work' })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (_d, { jobId }) => invalidate(jobId),
+  });
+}
+
+/**
+ * Ticks a work line (done) or a part (fitted). Shown at once; the database ticks a work's parts, a work whose parts
+ * are all ticked, and moves the job between Open and Done.
+ */
+export function useSetLineDone() {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateJob();
+  return useMutation({
+    mutationFn: async ({ line, done }: { line: Pick<JobLine, 'id' | 'job_id'>; done: boolean }) => {
+      const { error } = await supabase.rpc('set_job_line_done', { p_line_id: line.id, p_done: done });
+      if (error) throw error;
+    },
+    onMutate: async ({ line, done }) => {
+      const key = jobKeys.lines(line.job_id);
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<JobLine[]>(key);
+      const at = done ? new Date().toISOString() : null;
+      queryClient.setQueryData<JobLine[]>(key, (lines) =>
+        lines?.map((l) => (l.id === line.id || (l.work_line_id === line.id && l.kind !== 'work') ? { ...l, done_at: at } : l)),
+      );
+      return { before };
+    },
+    onError: (_e, { line }, context) => {
+      if (context?.before) queryClient.setQueryData(jobKeys.lines(line.job_id), context.before);
+    },
+    onSettled: (_d, _e, { line }) => invalidate(line.job_id),
+  });
+}
+
+/** Puts a part under a work item, or takes it out (null). */
+export function useLinkPart() {
+  const invalidate = useInvalidateJob();
+  return useMutation({
+    mutationFn: async ({ line, workLineId }: { line: Pick<JobLine, 'id' | 'job_id'>; workLineId: string | null }) => {
+      const { data, error } = await supabase.from('job_lines').update({ work_line_id: workLineId }).eq('id', line.id).select();
+      if (error) throw error;
+      if (!data.length) throw new Error('This job is settled; it can’t be changed anymore.');
+    },
+    onSuccess: (_d, { line }) => invalidate(line.job_id),
+  });
+}
+
+/** Changes a few of the job's fields (title, notes, mileage …) without the whole form. */
+export function useUpdateJob() {
+  const invalidate = useInvalidateJob();
+  return useMutation({
+    mutationFn: async ({ id, values }: { id: string; values: TablesUpdate<'jobs'> }) => {
+      const { data, error } = await supabase.from('jobs').update(values).eq('id', id).select();
+      if (error) throw refError(error);
+      if (!data.length) throw new Error('This job is settled and can’t be changed anymore.');
+      return data[0];
+    },
+    onSuccess: (job) => invalidate(job.id),
   });
 }
 

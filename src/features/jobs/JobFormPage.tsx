@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { toast } from 'sonner';
-import { Car, Loader2, Lock, RefreshCw, Trash2 } from 'lucide-react';
+import { Car, Loader2, Lock, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { CarLogo } from '@/components/CarLogo';
 import { carTitle, nextCarRef, ownerLabel, type OwnerPeople } from '@/domain/cars';
 import { compact, fold } from '@/domain/search';
@@ -21,14 +21,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
 import { nextJobRef } from '@/domain/jobs';
-import { centsToInput, parseMoney } from '@/domain/money';
+import { formatMoney } from '@/domain/money';
+import { formatHours, titleFromWork, type WorkKind } from '@/domain/work';
 import { partNumberTaken } from '@/domain/codes';
 import { syncErrorMessage } from '@/lib/errors';
 import { useGoBack } from '@/lib/navigation';
 import { ensureContact, useContacts } from '@/features/contacts/api';
 import { rememberCar, useCarFieldOptions } from '@/features/catalog/carCatalog';
 import { EngineOption, GenerationOption, MakeOption } from '@/features/catalog/CarOptions';
-import { useDeleteJob, useJob, useJobSuggestions, useSaveJob, type Job } from './api';
+import { useDeleteJob, useJob, useJobSuggestions, useSaveJob, useSaveWorkLine, useWorkStats, useWorkTypes, type Job } from './api';
 
 const schema = z.object({
   ref: z.string().trim().min(1, 'Job ID is required').max(20),
@@ -43,8 +44,8 @@ const schema = z.object({
   vin: z.string().trim().max(20),
   carId: z.string().nullable(),
   mileage: z.string().refine((v) => !v.trim() || /^\d{1,7}$/.test(v.replace(/\s/g, '')), 'Whole kilometres'),
-  description: z.string().trim().min(1, 'What needs doing?').max(2000),
-  labor: z.string().refine((v) => !v.trim() || parseMoney(v) !== null, 'Enter a price (or leave empty)'),
+  // the job's title; a new job without one is named after its work
+  description: z.string().trim().max(2000),
   notes: z.string().max(2000),
 });
 type Values = z.infer<typeof schema>;
@@ -103,7 +104,6 @@ function JobForm({ job }: { job?: Job }) {
       carId: job?.car_id ?? startCar?.id ?? null,
       mileage: job?.mileage_km != null ? String(job.mileage_km) : '',
       description: job?.description ?? '',
-      labor: job ? centsToInput(job.labor_price_cents) : '',
       notes: job?.notes ?? '',
     },
   });
@@ -138,9 +138,31 @@ function JobForm({ job }: { job?: Job }) {
     if (known?.phone && !form.getValues('phone')) form.setValue('phone', known.phone);
   }, [customer, contacts.data, form]);
 
+  // a new job's work: each starts with last time's price (changed on the job page)
+  const workTypes = useWorkTypes();
+  const workStats = useWorkStats();
+  const saveWork = useSaveWorkLine();
+  const [work, setWork] = useState<string[]>([]);
+  const [workText, setWorkText] = useState('');
+  const addWork = (name: string) => {
+    const n = name.trim();
+    if (n && !work.some((w) => w.toLowerCase() === n.toLowerCase())) setWork([...work, n]);
+    setWorkText('');
+  };
+  const lastPrice = (name: string) => {
+    const type = (workTypes.data ?? []).find((t) => t.name.toLowerCase() === name.toLowerCase());
+    return type ? workStats.get(type.id)?.last : undefined;
+  };
+
   const onSubmit = form.handleSubmit(async (v) => {
     if (partNumberTaken(v.ref, otherRefs)) {
       form.setError('ref', { message: 'Already used by another job' });
+      return;
+    }
+    const allWork = job ? [] : workText.trim() ? [...work, workText.trim()] : work;
+    const title = v.description || titleFromWork(allWork);
+    if (!title) {
+      form.setError('description', { message: job ? 'Give the job a title' : 'What needs doing? Add the work or a title.' });
       return;
     }
     try {
@@ -186,11 +208,25 @@ function JobForm({ job }: { job?: Job }) {
           car_engine: names.engine || null,
           car_plate: v.plate.toUpperCase() || null,
           car_vin: v.vin.toUpperCase() || null,
-          description: v.description,
-          labor_price_cents: v.labor.trim() ? parseMoney(v.labor)! : 0,
+          description: title,
           notes: v.notes.trim() || null,
         },
       });
+      for (const name of allWork) {
+        const last = lastPrice(name);
+        const type = (workTypes.data ?? []).find((t) => t.name.toLowerCase() === name.toLowerCase());
+        await saveWork.mutateAsync({
+          jobId: saved.id,
+          values: {
+            name,
+            kind: (type?.kind as WorkKind | null) ?? null,
+            mode: last?.mode ?? 'fixed',
+            hoursMilli: last?.hoursMilli ?? 1000,
+            rateCents: last?.rateCents ?? 0,
+            priceCents: last?.priceCents ?? 0,
+          },
+        });
+      }
       toast.success(job ? 'Saved' : `${saved.ref} added`);
       if (job) goBack(`/jobs/${job.id}`);
       else navigate(`/jobs/${saved.id}`, { replace: true });
@@ -376,16 +412,56 @@ function JobForm({ job }: { job?: Job }) {
               <FieldError errors={[err.mileage]} />
             </Field>
 
+            {!job && (
+              <Field>
+                <FieldLabel htmlFor="job-work">Work</FieldLabel>
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <SuggestionInput
+                      id="job-work"
+                      value={workText}
+                      onChange={setWorkText}
+                      onPick={addWork}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addWork(workText);
+                        }
+                      }}
+                      options={(workTypes.data ?? []).map((t) => t.name).filter((n) => !work.includes(n))}
+                      placeholder="e.g. Small service"
+                      limit={6}
+                    />
+                  </div>
+                  <Button type="button" variant="outline" disabled={!workText.trim()} onClick={() => addWork(workText)}>
+                    <Plus /> Add
+                  </Button>
+                </div>
+                {work.length > 0 && (
+                  <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
+                    {work.map((w) => {
+                      const last = lastPrice(w);
+                      return (
+                        <li key={w} className="flex items-center gap-2 py-1 pr-1 pl-3">
+                          <span className="min-w-0 flex-1 truncate">{w}</span>
+                          <span className="text-sm text-muted-foreground tabular-nums">
+                            {last ? (last.mode === 'hourly' ? `${formatHours(last.hoursMilli ?? 0)} × ${formatMoney(last.rateCents ?? 0)}` : formatMoney(last.priceCents)) : 'new'}
+                          </span>
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${w}`} onClick={() => setWork(work.filter((x) => x !== w))}>
+                            <X />
+                          </Button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <FieldDescription>Each starts with last time’s price. Prices, parts and ticks are on the job page.</FieldDescription>
+              </Field>
+            )}
             <Field data-invalid={!!err.description}>
-              <FieldLabel htmlFor="job-desc">Work</FieldLabel>
-              <Textarea id="job-desc" rows={3} placeholder="e.g. Oil and filter change, front brake pads" {...form.register('description')} />
+              <FieldLabel htmlFor="job-desc">{job ? 'Title' : 'Title (optional)'}</FieldLabel>
+              <Input id="job-desc" placeholder={job ? '' : 'Empty = named after the work'} {...form.register('description')} />
               <FieldError errors={[err.description]} />
-            </Field>
-            <Field data-invalid={!!err.labor}>
-              <FieldLabel htmlFor="job-labor">Labor price</FieldLabel>
-              <SuffixInput id="job-labor" suffix="€" {...form.register('labor')} />
-              <FieldDescription>A fixed price for the work. Parts are added on the job page.</FieldDescription>
-              <FieldError errors={[err.labor]} />
             </Field>
             <Field data-invalid={!!err.ref}>
               <FieldLabel htmlFor="job-ref">Job ID</FieldLabel>

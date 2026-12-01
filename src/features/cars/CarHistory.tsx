@@ -12,7 +12,8 @@ import { formatMoney } from '@/domain/money';
 import { formatDate } from '@/domain/dates';
 import { formatInteger, formatQuantity, toMilli } from '@/domain/quantity';
 import { cn } from '@/lib/utils';
-import { jobDate, type Job } from '@/features/jobs/api';
+import { jobDate, useJobWorkKinds, type Job } from '@/features/jobs/api';
+import { workKindLabel } from '@/domain/work';
 import type { Car } from './api';
 import { serviceTitle, useCarParts, useCarServices, useServiceMoney } from './services';
 import { ServiceDrawer } from './ServiceDrawer';
@@ -36,6 +37,7 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
   const navigate = useNavigate();
   const services = useCarServices(car.id);
   const money = useServiceMoney(car);
+  const workKinds = useJobWorkKinds();
   const [adding, setAdding] = useState(false);
   const workshop = hasWorkshopMoney(car);
 
@@ -51,6 +53,7 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
       total: money.total(s),
     }));
     for (const job of jobs) {
+      const kinds = (workKinds.get(job.id) ?? []).map(workKindLabel).filter(Boolean).join(' · ');
       list.push({
         key: `job:${job.id}`,
         date: jobDate(job),
@@ -58,7 +61,7 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
         to: `/jobs/${job.id}`,
         icon: Wrench,
         title: job.description,
-        meta: [job.ref, jobStatusLabel(job.status as JobStatus), job.mileage_km != null && `${formatInteger(job.mileage_km)} km`].filter(Boolean).join(' · '),
+        meta: [kinds, job.ref, jobStatusLabel(job.status as JobStatus), job.mileage_km != null && `${formatInteger(job.mileage_km)} km`].filter(Boolean).join(' · '),
         total: job.totals.due,
       });
     }
@@ -90,7 +93,7 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
       }
     }
     return newestFirst(list);
-  }, [services.data, jobs, money, car.id, car.owner_kind]);
+  }, [services.data, jobs, money, car.id, car.owner_kind, workKinds]);
 
   const totals = historyTotals(entries, new Date().getFullYear());
 

@@ -30,7 +30,8 @@ export interface JobKeyView {
     invoice_number: string | null;
     invoice_date: string | null;
     has_invoice: boolean;
-    lines: { description: string; qty: number; unit: string | null; price_cents: number }[];
+    /** kind and done since R7-2: work lines are done, parts fitted; other lines have no tick */
+    lines: { description: string; qty: number; unit: string | null; price_cents: number; kind?: string; done?: boolean }[];
     payments: { date: string; amount_cents: number }[];
   };
   photos: { id: string; favorite: boolean }[];
@@ -131,6 +132,9 @@ function JobKeyPage({ v, view, invoiceUrl }: { v: View; view: JobKeyView; invoic
   const car = [job.car_make, job.car_model].filter(Boolean).join(' ');
   const title = `${k.job} ${job.ref}`;
   const due = job.labor_cents + sum(job.lines.map((l) => l.price_cents));
+  // how far the work is: work done and parts fitted
+  const ticked = job.lines.filter((l) => l.kind && l.kind !== 'other');
+  const doneCount = ticked.filter((l) => l.done).length;
   const paid = sum(job.payments.map((p) => p.amount_cents));
   const toPay = Math.max(0, due - paid);
   // the favorite first, then in the order they were taken
@@ -175,6 +179,14 @@ function JobKeyPage({ v, view, invoiceUrl }: { v: View; view: JobKeyView; invoic
       </Section>
 
       <Section title={k.workAndPrices}>
+        {ticked.length > 0 && (
+          <div className="mb-4">
+            <p className="font-medium">{k.progress(doneCount, ticked.length)}</p>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-line">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${(doneCount / ticked.length) * 100}%` }} />
+            </div>
+          </div>
+        )}
         <div className={card}>
           <div className="divide-y divide-line">
             {job.lines.map((l, i) => (
@@ -182,8 +194,14 @@ function JobKeyPage({ v, view, invoiceUrl }: { v: View; view: JobKeyView; invoic
                 key={i}
                 label={
                   <>
+                    {l.kind && l.kind !== 'other' && (
+                      <span className={l.done ? 'mr-2 font-bold text-accent' : 'mr-2 text-muted'} title={l.done ? k.lineDone : k.lineOpen}>
+                        {l.done ? '✓' : '○'}
+                      </span>
+                    )}
                     {l.description}
                     {(l.qty !== 1 || l.unit) && <span className="text-muted"> · {qtyText(l.qty, l.unit)}</span>}
+                    {l.kind && l.kind !== 'other' && !l.done && <span className="text-muted"> · {k.lineOpen}</span>}
                   </>
                 }
                 value={formatMoney(l.price_cents)}

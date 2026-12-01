@@ -2,7 +2,7 @@
 // leaves this computer and nothing is saved: every call to the database is answered here. Only the manuals' index is
 // real (scripts/manuals-dev.ts). Never part of the build.
 import { DEMO_TABLES, DEMO_USER } from './data';
-import { demoInsert, demoUpdate, derived, DEMO_RPC, type Row } from './rpc';
+import { demoDelete, demoInsert, demoUpdate, derived, DEMO_RPC, type Row } from './rpc';
 
 // the sign-in is kept in memory, apart from a real one in this browser
 const memory = new Map<string, string>();
@@ -89,11 +89,7 @@ window.fetch = async (input, init) => {
       const values = (await request.json()) as Row;
       return reply(matching().map((row) => demoUpdate(table, row, values)));
     }
-    if (request.method === 'DELETE') {
-      const gone = matching();
-      DEMO_TABLES[table] = (DEMO_TABLES[table] ?? []).filter((r) => !gone.includes(r));
-      return reply(gone);
-    }
+    if (request.method === 'DELETE') return reply(demoDelete(table, matching()));
   } catch (e) {
     return answer({ code: '23514', message: (e as Error).message }, 400);
   }

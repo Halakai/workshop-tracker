@@ -34,6 +34,9 @@ import {
 import { useServiceTypes } from '@/features/cars/services';
 import { AddBrandDrawer } from './AddBrandDrawer';
 import { AddSupplierDrawer, EditSupplierDrawer } from './SupplierDrawers';
+import { EditWorkTypeDrawer } from './WorkTypeDrawer';
+import { useWorkLines, useWorkTypes, type WorkType } from '@/features/jobs/api';
+import { workKindLabel } from '@/domain/work';
 
 /** Car makes, categories, units, brands, suppliers, cost types, photo albums and tool categories. Everyone can add; admins can rename and delete. */
 export function ListsPage() {
@@ -67,6 +70,14 @@ export function ListsPage() {
       return map;
     },
   });
+  const workTypes = useWorkTypes();
+  const workLines = useWorkLines();
+  const workUsage = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of workLines.data ?? []) if (l.work_type_id) map.set(l.work_type_id, (map.get(l.work_type_id) ?? 0) + 1);
+    return map;
+  }, [workLines.data]);
+  const [editingWork, setEditingWork] = useState<WorkType | null>(null);
   const serviceTypes = useServiceTypes();
   const serviceUsage = useQuery({
     queryKey: ['service-type-usage'],
@@ -210,6 +221,23 @@ export function ListsPage() {
           })}
         </Section>
 
+        <Section title="Work" loading={workTypes.isPending}>
+          {workTypes.data?.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">Work added to jobs is remembered here, with its prices.</li>}
+          {workTypes.data?.map((w) => {
+            const used = workUsage.get(w.id) ?? 0;
+            return (
+              <Row
+                key={w.id}
+                title={w.name}
+                subtitle={workKindLabel(w.kind) ?? undefined}
+                usedBy={used}
+                usedLabel="job line"
+                onEdit={isAdmin ? () => setEditingWork(w) : undefined}
+              />
+            );
+          })}
+        </Section>
+
         <Section title="Cost types" onAdd={() => setAdding('cost')} loading={expenseCategories.isPending}>
           {expenseCategories.data?.map((c) => {
             const used = expenseUsage.data?.get(c.id) ?? 0;
@@ -236,6 +264,7 @@ export function ListsPage() {
       <AddPhotoAlbumDrawer open={adding === 'album'} onOpenChange={(o) => !o && setAdding(null)} />
       <AddServiceTypeDrawer open={adding === 'service-type'} onOpenChange={(o) => !o && setAdding(null)} />
       <EditEntryDrawer target={editing} onClose={() => setEditing(null)} />
+      <EditWorkTypeDrawer work={editingWork} uses={editingWork ? (workUsage.get(editingWork.id) ?? 0) : 0} onClose={() => setEditingWork(null)} />
     </>
   );
 }
@@ -247,17 +276,20 @@ function Section({
   children,
 }: {
   title: string;
-  onAdd: () => void;
+  /** none: entries are added by using them */
+  onAdd?: () => void;
   loading: boolean;
   children: React.ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
+      <div className="flex min-h-8 items-center justify-between">
         <h2 className="font-semibold">{title}</h2>
-        <Button variant="outline" size="sm" onClick={onAdd}>
-          <Plus /> Add
-        </Button>
+        {onAdd && (
+          <Button variant="outline" size="sm" onClick={onAdd}>
+            <Plus /> Add
+          </Button>
+        )}
       </div>
       {loading ? <Skeleton className="h-24 rounded-xl" /> : <ul className="divide-y overflow-hidden rounded-xl border">{children}</ul>}
     </section>

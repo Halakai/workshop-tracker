@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -17,6 +17,9 @@ import { centsToInput, formatMoney, parseMoney, type Cents } from '@/domain/mone
 import { formatQuantity, milliToInput, parseQuantity, toMilli } from '@/domain/quantity';
 import { issueDelta } from '@/domain/stock';
 import { withMarkup } from '@/domain/jobs';
+import { formatHours, hourlyPrice, WORK_KINDS, type PriceMode, type WorkKind, type WorkStats } from '@/domain/work';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useSettings } from '@/features/settings/api';
 import { todayIso } from '@/domain/dates';
 import { syncErrorMessage } from '@/lib/errors';
 import { getLastPayer, setLastPayer, useAccounts, usePayerOptions } from '@/features/money/accounts';
@@ -32,6 +35,11 @@ import {
   useSaveJob,
   useSaveOtherLine,
   useSavePayment,
+  useJobLines,
+  useLinkPart,
+  useSaveWorkLine,
+  useWorkStats,
+  useWorkTypes,
   type Job,
   type JobLine,
 } from './api';
@@ -51,10 +59,207 @@ function MarkupChips({ cost, onPick }: { cost: Cents; onPick: (price: Cents) => 
 }
 
 // ---------------------------------------------------------------------------
+// Work (docs/PLAN.md §14, R7-2): remembered by name; starts with last time's price, fixed or hours × rate
+// ---------------------------------------------------------------------------
+
+const chipClass = 'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
+
+export function WorkLineDrawer({ job, line, open, onClose }: { job: Job; line?: JobLine; open: boolean; onClose: () => void }) {
+  return (
+    <FormDrawer open={open} onOpenChange={(o) => !o && onClose()} title={line ? 'Edit work' : 'Work'}>
+      {open && <WorkLineForm key={line?.id ?? 'new'} job={job} line={line} onDone={onClose} />}
+    </FormDrawer>
+  );
+}
+
+function WorkLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDone: () => void }) {
+  const types = useWorkTypes();
+  const stats = useWorkStats();
+  const settings = useSettings();
+  const save = useSaveWorkLine();
+  const remove = useDeleteLine();
+  const [name, setName] = useState(line?.description ?? '');
+  const [kind, setKind] = useState<WorkKind | null>((line?.work_kind as WorkKind | null) ?? null);
+  const [mode, setMode] = useState<PriceMode>(line?.hourly_rate_cents != null ? 'hourly' : 'fixed');
+  const [hours, setHours] = useState(line?.hourly_rate_cents != null ? milliToInput(toMilli(line.qty)) : '');
+  const [rate, setRate] = useState(line?.hourly_rate_cents != null ? centsToInput(line.hourly_rate_cents) : '');
+  const [price, setPrice] = useState(line ? centsToInput(line.sale_price_cents) : '');
+  const [error, setError] = useState<string | null>(null);
+
+  const known = (types.data ?? []).find((t) => t.name.toLowerCase() === name.trim().toLowerCase());
+  const stat = known ? stats.get(known.id) : undefined;
+
+  // a new line starts with what was used the last time (or the hourly rate from Settings)
+  const filledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (line || !known || filledFor.current === known.id) return;
+    filledFor.current = known.id;
+    if (known.kind) setKind(known.kind as WorkKind);
+    if (!stat) return;
+    setMode(stat.last.mode);
+    setPrice(centsToInput(stat.last.priceCents));
+    if (stat.last.mode === 'hourly') {
+      setHours(milliToInput(stat.last.hoursMilli ?? 1000));
+      setRate(centsToInput(stat.last.rateCents ?? 0));
+    }
+  }, [line, known, stat]);
+  useEffect(() => {
+    if (!line && !rate && settings.data?.hourly_rate_cents != null) setRate(centsToInput(settings.data.hourly_rate_cents));
+  }, [line, rate, settings.data]);
+
+  const hoursMilli = parseQuantity(hours);
+  const rateCents = parseMoney(rate);
+  const total = mode === 'hourly' && hoursMilli !== null && rateCents !== null ? hourlyPrice(hoursMilli, rateCents) : null;
+
+  const submit = async () => {
+    if (!name.trim()) return setError('What work?');
+    if (mode === 'hourly' && (hoursMilli === null || rateCents === null)) return setError('Enter the hours and the rate per hour');
+    const fixed = parseMoney(price);
+    if (mode === 'fixed' && fixed === null) return setError('Enter the price');
+    try {
+      await save.mutateAsync({
+        lineId: line?.id,
+        jobId: job.id,
+        values: { name, kind, mode, hoursMilli: hoursMilli ?? 0, rateCents: rateCents ?? 0, priceCents: fixed ?? 0 },
+      });
+      toast.success(line ? 'Saved' : `${name.trim()} added`);
+      onDone();
+    } catch (e) {
+      toast.error(syncErrorMessage(e));
+    }
+  };
+
+  return (
+    <FieldGroup>
+      <Field data-invalid={!!error && !name.trim()}>
+        <FieldLabel htmlFor="wl-name">Work</FieldLabel>
+        <SuggestionInput
+          id="wl-name"
+          value={name}
+          onChange={(v) => (setName(v), setError(null))}
+          options={(types.data ?? []).map((t) => t.name)}
+          placeholder="e.g. Brake pads front"
+          limit={6}
+          newHint={(n) => `“${n}” will be remembered for next time.`}
+        />
+        {stat && <FieldDescription>{statsText(stat)}</FieldDescription>}
+      </Field>
+      <Field>
+        <FieldLabel>Price</FieldLabel>
+        <ToggleGroup type="single" variant="outline" spacing={2} className="flex w-full" value={mode} onValueChange={(v) => v && (setMode(v as PriceMode), setError(null))}>
+          <ToggleGroupItem value="fixed" className={`flex-1 ${chipClass}`}>
+            Fixed price
+          </ToggleGroupItem>
+          <ToggleGroupItem value="hourly" className={`flex-1 ${chipClass}`}>
+            Hours × rate
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      {mode === 'fixed' ? (
+        <Field data-invalid={!!error && parseMoney(price) === null}>
+          <FieldLabel htmlFor="wl-price">Price for the customer</FieldLabel>
+          <SuffixInput id="wl-price" suffix="€" inputMode="decimal" value={price} onChange={(e) => (setPrice(e.target.value), setError(null))} />
+        </Field>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <Field data-invalid={!!error && hoursMilli === null}>
+            <FieldLabel htmlFor="wl-hours">Hours</FieldLabel>
+            <SuffixInput id="wl-hours" suffix="h" inputMode="decimal" value={hours} onChange={(e) => (setHours(e.target.value), setError(null))} />
+          </Field>
+          <Field data-invalid={!!error && rateCents === null}>
+            <FieldLabel htmlFor="wl-rate">Per hour</FieldLabel>
+            <SuffixInput id="wl-rate" suffix="€/h" inputMode="decimal" value={rate} onChange={(e) => (setRate(e.target.value), setError(null))} />
+          </Field>
+          {total !== null && <p className="col-span-2 text-sm text-muted-foreground">= {formatMoney(total)} for the customer</p>}
+        </div>
+      )}
+      <Field>
+        <FieldLabel>Kind (optional)</FieldLabel>
+        <ToggleGroup type="single" variant="outline" spacing={2} className="flex flex-wrap" value={kind ?? ''} onValueChange={(v) => setKind((v || null) as WorkKind | null)}>
+          {WORK_KINDS.map((k) => (
+            <ToggleGroupItem key={k.value} value={k.value} className={chipClass}>
+              {k.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <FieldDescription>Shows in the car’s history, e.g. when it last had a service.</FieldDescription>
+      </Field>
+      {error && <FieldError>{error}</FieldError>}
+      <Button size="lg" disabled={save.isPending} onClick={submit}>
+        {save.isPending && <Loader2 className="animate-spin" />}
+        {line ? 'Save' : `Add to ${job.ref}`}
+      </Button>
+      {line && (
+        <ConfirmButton
+          variant="ghost"
+          className="text-destructive"
+          title="Delete this work?"
+          description="Its parts stay on the job, under no work."
+          confirmLabel="Delete"
+          onConfirm={async () => {
+            try {
+              await remove.mutateAsync(line);
+              toast.success('Deleted');
+              onDone();
+            } catch (e) {
+              toast.error(syncErrorMessage(e));
+            }
+          }}
+        >
+          <Trash2 /> Delete work
+        </ConfirmButton>
+      )}
+    </FieldGroup>
+  );
+}
+
+/** "Last time 2 h × 25.00€ = 50.00€ · asked 40.00–60.00€ (6×)" */
+function statsText(s: WorkStats): string {
+  const last =
+    s.last.mode === 'hourly'
+      ? `${formatHours(s.last.hoursMilli ?? 0)} × ${formatMoney(s.last.rateCents ?? 0)} = ${formatMoney(s.last.priceCents)}`
+      : formatMoney(s.last.priceCents);
+  const range = s.times > 1 ? ` · asked ${s.minPrice === s.maxPrice ? formatMoney(s.minPrice) : `${formatMoney(s.minPrice)}–${formatMoney(s.maxPrice)}`} (${s.times}×)` : '';
+  const rates = s.minRate !== null && s.maxRate !== null && s.minRate !== s.maxRate ? ` · ${formatMoney(s.minRate)}–${formatMoney(s.maxRate)} per hour` : '';
+  return `Last time ${last}${range}${rates}`;
+}
+
+/** Which work a part belongs to: one tap on the work, tap again for none. */
+export function WorkPicker({ job, value, onChange }: { job: Job; value: string | null; onChange: (workLineId: string | null) => void }) {
+  const lines = useJobLines(job.id);
+  const work = (lines.data ?? []).filter((l) => l.kind === 'work');
+  if (work.length === 0) return null;
+  return (
+    <Field>
+      <FieldLabel>For which work?</FieldLabel>
+      <ToggleGroup type="single" variant="outline" spacing={2} className="flex flex-wrap" value={value ?? ''} onValueChange={(v) => onChange(v || null)}>
+        {work.map((w) => (
+          <ToggleGroupItem key={w.id} value={w.id} className={`h-auto py-1.5 ${chipClass}`}>
+            {w.description}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <FieldDescription>Optional. Ticking the work then ticks this part as fitted.</FieldDescription>
+    </Field>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // From stock
 // ---------------------------------------------------------------------------
 
-export function StockLineDrawer({ job, open, onOpenChange }: { job: Job; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function StockLineDrawer({
+  job,
+  open,
+  onOpenChange,
+  workLineId = null,
+}: {
+  job: Job;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** added from a work line: the part belongs to it */
+  workLineId?: string | null;
+}) {
   const [item, setItem] = useState<Item | null>(null);
   const close = (o: boolean) => {
     onOpenChange(o);
@@ -62,17 +267,24 @@ export function StockLineDrawer({ job, open, onOpenChange }: { job: Job; open: b
   };
   return (
     <FormDrawer open={open} onOpenChange={close} title={item ? item.name : `Parts from stock → ${job.ref}`}>
-      {open && (item ? <StockLineForm job={job} item={item} onBack={() => setItem(null)} onDone={() => close(false)} /> : <ItemPicker onPick={setItem} />)}
+      {open &&
+        (item ? (
+          <StockLineForm job={job} item={item} workLineId={workLineId} onBack={() => setItem(null)} onDone={() => close(false)} />
+        ) : (
+          <ItemPicker onPick={setItem} />
+        ))}
     </FormDrawer>
   );
 }
 
-function StockLineForm({ job, item, onBack, onDone }: { job: Job; item: Item; onBack: () => void; onDone: () => void }) {
+function StockLineForm({ job, item, workLineId, onBack, onDone }: { job: Job; item: Item; workLineId: string | null; onBack: () => void; onDone: () => void }) {
   const unit = unitOf(item);
   const stock = stockOf(item);
   const add = useAddJobStockLine();
+  const link = useLinkPart();
   const [qtyText, setQtyText] = useState(unit.wholeOnly ? '1' : '');
   const [priceText, setPriceText] = useState('');
+  const [work, setWork] = useState<string | null>(workLineId);
   const [error, setError] = useState<string | null>(null);
   const qty = parseQuantity(qtyText, { wholeOnly: unit.wholeOnly });
   const cost = qty !== null && qty <= stock.qty ? -issueDelta(stock, qty).value : null;
@@ -83,7 +295,7 @@ function StockLineForm({ job, item, onBack, onDone }: { job: Job; item: Item; on
     const explicit = priceText.trim() ? parseMoney(priceText) : null;
     if (priceText.trim() && explicit === null) return setError('Enter a valid price');
     try {
-      await add.mutateAsync({
+      const lineId = await add.mutateAsync({
         jobId: job.id,
         itemId: item.id,
         qty,
@@ -91,6 +303,7 @@ function StockLineForm({ job, item, onBack, onDone }: { job: Job; item: Item; on
         description: item.name,
         occurredOn: todayIso(),
       });
+      if (work && lineId) await link.mutateAsync({ line: { id: lineId, job_id: job.id }, workLineId: work });
       toast.success(`${item.name} added to ${job.ref}`);
       onDone();
     } catch (e) {
@@ -117,6 +330,7 @@ function StockLineForm({ job, item, onBack, onDone }: { job: Job; item: Item; on
         {cost !== null && <MarkupChips cost={cost} onPick={(p) => setPriceText(centsToInput(p))} />}
         <FieldDescription>Empty = what it cost us.</FieldDescription>
       </Field>
+      <WorkPicker job={job} value={work} onChange={setWork} />
       <Button size="lg" disabled={add.isPending} onClick={submit}>
         {add.isPending && <Loader2 className="animate-spin" />}
         Add to {job.ref}
@@ -151,7 +365,9 @@ function OtherLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDone
   const save = useSaveOtherLine();
   const remove = useDeleteLine();
   const removeStock = useRemoveJobStockLine();
+  const link = useLinkPart();
   const isStock = line?.kind === 'stock';
+  const [work, setWork] = useState<string | null>(line?.work_line_id ?? null);
   const form = useForm({
     resolver: zodResolver(otherSchema),
     defaultValues: {
@@ -170,6 +386,7 @@ function OtherLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDone
         qty: isStock ? Number(line!.qty) : parseQuantity(v.qty)! / 1000,
         salePrice: parseMoney(v.price)!,
       });
+      if (line && isStock && work !== line.work_line_id) await link.mutateAsync({ line, workLineId: work });
       toast.success('Saved');
       onDone();
     } catch (e) {
@@ -204,6 +421,7 @@ function OtherLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDone
           )}
           <FieldError errors={[err.price]} />
         </Field>
+        {isStock && <WorkPicker job={job} value={work} onChange={setWork} />}
         <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
           {form.formState.isSubmitting && <Loader2 className="animate-spin" />}
           Save
@@ -268,19 +486,34 @@ const boughtSchema = z
   .refine((v) => Boolean(v.paidBy), { path: ['paidBy'], message: 'Who paid?' })
   .refine((v) => !v.price.trim() || parseMoney(v.price) !== null, { path: ['price'], message: 'Enter a valid price' });
 
-export function BoughtLineDrawer({ job, line, open, onClose }: { job: Job; line?: JobLine; open: boolean; onClose: () => void }) {
+export function BoughtLineDrawer({
+  job,
+  line,
+  open,
+  onClose,
+  workLineId = null,
+}: {
+  job: Job;
+  line?: JobLine;
+  open: boolean;
+  onClose: () => void;
+  /** added from a work line: the part belongs to it */
+  workLineId?: string | null;
+}) {
   return (
     <FormDrawer open={open} onOpenChange={(o) => !o && onClose()} title={line ? 'Edit bought part' : 'Part bought for this job'}>
-      {open && <BoughtLineForm key={line?.id ?? 'new'} job={job} line={line} onDone={onClose} />}
+      {open && <BoughtLineForm key={line?.id ?? 'new'} job={job} line={line} workLineId={workLineId} onDone={onClose} />}
     </FormDrawer>
   );
 }
 
-function BoughtLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDone: () => void }) {
+function BoughtLineForm({ job, line, workLineId, onDone }: { job: Job; line?: JobLine; workLineId: string | null; onDone: () => void }) {
   const payers = usePayerOptions();
   const suppliers = useSuppliers();
   const save = useSaveBoughtLine();
   const remove = useDeleteLine();
+  const link = useLinkPart();
+  const [work, setWork] = useState<string | null>(line ? line.work_line_id : workLineId);
   const lastPayer = getLastPayer();
   const form = useForm({
     resolver: zodResolver(boughtSchema),
@@ -302,7 +535,7 @@ function BoughtLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDon
   const onSubmit = form.handleSubmit(async (v) => {
     const costCents = parseMoney(v.cost)!;
     try {
-      await save.mutateAsync({
+      const lineId = await save.mutateAsync({
         lineId: line?.id,
         jobId: job.id,
         description: v.description,
@@ -313,6 +546,7 @@ function BoughtLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDon
         salePrice: v.price.trim() ? parseMoney(v.price)! : costCents,
         occurredOn: v.date,
       });
+      if (lineId && work !== (line?.work_line_id ?? null)) await link.mutateAsync({ line: { id: lineId, job_id: job.id }, workLineId: work });
       setLastPayer(v.paidBy!);
       toast.success('Saved');
       onDone();
@@ -368,6 +602,7 @@ function BoughtLineForm({ job, line, onDone }: { job: Job; line?: JobLine; onDon
           <FieldLabel htmlFor="bl-date">Date</FieldLabel>
           <Controller control={form.control} name="date" render={({ field }) => <DateField id="bl-date" value={field.value} onChange={field.onChange} />} />
         </Field>
+        <WorkPicker job={job} value={work} onChange={setWork} />
         {line?.transaction_id && (
           <AttachmentStrip entityType="transaction" entityId={line.transaction_id} kind="receipt" title="Receipt" allowPdf label={line.description} />
         )}

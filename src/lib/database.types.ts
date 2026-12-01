@@ -1341,6 +1341,9 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           description: string;
+          done_at: string | null;
+          done_by: string | null;
+          hourly_rate_cents: number | null;
           id: string;
           job_id: string;
           kind: string;
@@ -1352,12 +1355,18 @@ export type Database = {
           unit: string | null;
           updated_at: string;
           updated_by: string | null;
+          work_kind: string | null;
+          work_line_id: string | null;
+          work_type_id: string | null;
         };
         ComputedFields: never;
         Insert: {
           created_at?: string;
           created_by?: string | null;
           description: string;
+          done_at?: string | null;
+          done_by?: string | null;
+          hourly_rate_cents?: number | null;
           id?: string;
           job_id: string;
           kind: string;
@@ -1369,11 +1378,17 @@ export type Database = {
           unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
+          work_kind?: string | null;
+          work_line_id?: string | null;
+          work_type_id?: string | null;
         };
         Update: {
           created_at?: string;
           created_by?: string | null;
           description?: string;
+          done_at?: string | null;
+          done_by?: string | null;
+          hourly_rate_cents?: number | null;
           id?: string;
           job_id?: string;
           kind?: string;
@@ -1385,6 +1400,9 @@ export type Database = {
           unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
+          work_kind?: string | null;
+          work_line_id?: string | null;
+          work_type_id?: string | null;
         };
         Relationships: [
           {
@@ -1793,6 +1811,7 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           email: string | null;
+          hourly_rate_cents: number | null;
           iban: string | null;
           id: boolean;
           invoice_footer: string | null;
@@ -1811,6 +1830,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           email?: string | null;
+          hourly_rate_cents?: number | null;
           iban?: string | null;
           id?: boolean;
           invoice_footer?: string | null;
@@ -1828,6 +1848,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           email?: string | null;
+          hourly_rate_cents?: number | null;
           iban?: string | null;
           id?: boolean;
           invoice_footer?: string | null;
@@ -2948,6 +2969,52 @@ export type Database = {
           },
         ];
       };
+      work_types: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          kind: string | null;
+          name: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          kind?: string | null;
+          name: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          kind?: string | null;
+          name?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "work_types_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "work_types_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       car_summaries: {
@@ -3111,6 +3178,10 @@ export type Database = {
         Args: { p_id: string; p_name: string };
         Returns: undefined;
       };
+      rename_work_type: {
+        Args: { p_id: string; p_name: string };
+        Returns: undefined;
+      };
       save_job_bought_line: {
         Args: {
           p_cost_cents: number;
@@ -3149,6 +3220,10 @@ export type Database = {
       };
       set_cover_photo: {
         Args: { p_attachment_id: string; p_cover?: boolean };
+        Returns: undefined;
+      };
+      set_job_line_done: {
+        Args: { p_done: boolean; p_line_id: string };
         Returns: undefined;
       };
       set_job_shares: {

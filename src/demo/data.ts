@@ -99,18 +99,71 @@ const job = (ref: string, customer: number, values: Row): Row => ({
   ...values,
 });
 const jobs: Row[] = [
-  job('JOB-012', 0, { car_id: cars[6].id, mileage_km: 251300, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Big service: timing belt, water pump, all filters', labor_price_cents: 18000, status: 'open' }),
-  job('JOB-011', 1, { car_id: cars[7].id, mileage_km: 176400, car_make: 'Renault', car_model: 'Megane', car_generation: 'II', car_year: 2006, car_engine: '1.5 dCi 78 kW (106 HP)', car_plate: 'KR321EF', description: 'Front brake discs and pads', labor_price_cents: 6000, status: 'done', done_on: day(3) }),
-  job('JOB-008', 0, { car_id: cars[6].id, mileage_km: 236900, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Oil and filters, rear brake pads', labor_price_cents: 5000, status: 'paid', done_on: day(190), ...stamps(195) }),
+  job('JOB-012', 0, { car_id: cars[6].id, mileage_km: 251300, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Big service: timing belt, water pump, all filters', labor_price_cents: 0, status: 'open' }),
+  job('JOB-011', 1, { car_id: cars[7].id, mileage_km: 176400, car_make: 'Renault', car_model: 'Megane', car_generation: 'II', car_year: 2006, car_engine: '1.5 dCi 78 kW (106 HP)', car_plate: 'KR321EF', description: 'Front brake discs and pads', labor_price_cents: 0, status: 'done', done_on: day(3) }),
+  job('JOB-008', 0, { car_id: cars[6].id, mileage_km: 236900, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Oil and filters, rear brake pads', labor_price_cents: 0, status: 'paid', done_on: day(190), ...stamps(195) }),
 ];
-const job_summaries: Row[] = [
-  { job_id: jobs[0].id, lines_cents: 23400, labor_cents: 18000, payments_cents: 0, stock_cents: 0, parts_cents: 17900 },
-  { job_id: jobs[1].id, lines_cents: 11500, labor_cents: 6000, payments_cents: 0, stock_cents: 0, parts_cents: 8200 },
-  { job_id: jobs[2].id, lines_cents: 9800, labor_cents: 5000, payments_cents: 14800, stock_cents: 6100, parts_cents: 0 },
+
+// the work done before (R7-2): remembered by name, with its kind
+const work_types: Row[] = (
+  [
+    ['Timing belt and water pump', 'service'],
+    ['Oil and filters', 'service'],
+    ['Front brake discs and pads', 'repair'],
+    ['Rear brake pads', 'repair'],
+    ['Wheel alignment', 'tyres'],
+    ['Diagnostics', null],
+  ] as const
+).map(([name, kind]) => ({ id: id(), name, kind, ...stamps(200) }));
+const typeNamed = (name: string) => work_types.find((t) => t.name === name)!;
+
+const jobLine = (j: Row, ago: number, values: Row): Row => ({
+  id: id(),
+  job_id: j.id,
+  qty: 1,
+  unit: null,
+  movement: null,
+  purchase: null,
+  transaction_id: null,
+  stock_movement_id: null,
+  work_type_id: null,
+  work_kind: null,
+  hourly_rate_cents: null,
+  work_line_id: null,
+  done_at: null,
+  done_by: null,
+  sort_order: 0,
+  ...stamps(ago),
+  ...values,
+});
+const ticked = (ago: number): Row => ({ done_at: `${day(ago)}T15:00:00Z`, done_by: ME });
+const work = (j: Row, ago: number, name: string, values: Row): Row => {
+  const t = typeNamed(name);
+  return jobLine(j, ago, { kind: 'work', description: name, work_type_id: t.id, work_kind: t.kind, ...values });
+};
+// parts bought for jobs: the line and its purchase (added to the money below)
+const jobPurchases: Row[] = [];
+const bought = (j: Row, ago: number, description: string, price: number, cost: number, values: Row = {}): Row => {
+  const purchase = { id: id(), amount_cents: cost, from_account_id: WALLET, counterparty: 'Tokić', occurred_on: day(ago) };
+  jobPurchases.push({ ...purchase, job_id: j.id, description, ...stamps(ago) });
+  return jobLine(j, ago, { kind: 'bought', description, sale_price_cents: price, transaction_id: purchase.id, purchase, ...values });
+};
+
+const [belt, oil] = [
+  work(jobs[0], 5, 'Timing belt and water pump', { qty: 4, unit: 'h', hourly_rate_cents: 3000, sale_price_cents: 12000 }),
+  work(jobs[0], 5, 'Oil and filters', { sale_price_cents: 6000, ...ticked(1) }),
 ];
+const discs = work(jobs[1], 4, 'Front brake discs and pads', { sale_price_cents: 6000, ...ticked(3) });
 const job_lines: Row[] = [
-  { id: id(), job_id: jobs[0].id, kind: 'bought', description: 'Timing belt kit with water pump', qty: 1, unit: null, sale_price_cents: 16900, movement: null, purchase: { id: id(), amount_cents: 13200, from_account_id: WALLET, counterparty: 'Tokić', occurred_on: day(5) }, ...stamps(5) },
-  { id: id(), job_id: jobs[0].id, kind: 'bought', description: 'Filters: oil, air, fuel, pollen', qty: 1, unit: null, sale_price_cents: 6500, movement: null, purchase: { id: id(), amount_cents: 4700, from_account_id: WALLET, counterparty: 'Tokić', occurred_on: day(5) }, ...stamps(5) },
+  belt,
+  oil,
+  bought(jobs[0], 5, 'Timing belt kit with water pump', 16900, 13200, { work_line_id: belt.id }),
+  bought(jobs[0], 5, 'Filters: oil, air, fuel, pollen', 6500, 4700, { work_line_id: oil.id, ...ticked(1) }),
+  jobLine(jobs[0], 5, { kind: 'other', description: 'Disposal of old oil', sale_price_cents: 500 }),
+  discs,
+  bought(jobs[1], 4, 'Brake discs and pads, front (TRW)', 11500, 8200, { work_line_id: discs.id, ...ticked(3) }),
+  work(jobs[2], 195, 'Oil and filters', { sale_price_cents: 3500, ...ticked(190) }),
+  work(jobs[2], 195, 'Rear brake pads', { sale_price_cents: 1500, ...ticked(190) }),
 ];
 
 const category = { id: id(), name: 'Filters', code: 'FIL' };
@@ -140,6 +193,40 @@ const items: Row[] = [
   item('Air filter Octavia II', 'FIL-MANN-002', 4, 1, 4400),
   item('Engine oil 5W-40 VW 505.01', 'FLD-CAST-001', 12, 5, 8400),
 ];
+
+// 4.5 L of oil from stock on JOB-008, fitted with its oil change
+const jobOilMovement: Row = {
+  id: id(),
+  seq: 0,
+  item_id: items[2].id,
+  item: { id: items[2].id, name: items[2].name, part_number: items[2].part_number, unit: { name: 'L', whole_only: false } },
+  type: 'use_job',
+  occurred_on: day(190),
+  qty_delta: -4.5,
+  value_delta_cents: -3150,
+  car_id: null,
+  job_id: jobs[2].id,
+  service_id: null,
+  supplier: null,
+  reason: null,
+  note: null,
+  transaction_id: null,
+  reverses_id: null,
+  ...stamps(190),
+};
+job_lines.push(
+  jobLine(jobs[2], 190, {
+    kind: 'stock',
+    description: items[2].name,
+    qty: 4.5,
+    unit: 'L',
+    sale_price_cents: 9800,
+    stock_movement_id: jobOilMovement.id,
+    movement: { id: jobOilMovement.id, item_id: items[2].id, qty_delta: -4.5, value_delta_cents: -3150 },
+    work_line_id: job_lines[7].id,
+    ...ticked(190),
+  }),
+);
 
 const tool = (name: string, code: string, values: Row = {}): Row => ({
   id: id(),
@@ -254,7 +341,8 @@ const transactions: Row[] = [
   txn({ kind: 'expense', category: 'car_part', amount_cents: 21500, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(22), car_id: cars[0].id, car: carOf(cars[0]), description: 'Front struts, pair', counterparty: 'Tokić' }),
   txn({ kind: 'expense', category: 'workshop_expense', amount_cents: 8900, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(9), description: 'Electricity' }),
   txn({ kind: 'expense', category: 'car_part', amount_cents: 14000, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(12), car_id: van.id, car: carOf(van), description: 'Front pads and discs', counterparty: 'Tokić', service_id: car_services[3].id }),
-  txn({ kind: 'expense', category: 'job_part', amount_cents: 13200, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(5), job_id: jobs[0].id, description: 'Timing belt kit', counterparty: 'Tokić' }),
+  ...jobPurchases.map((p) => txn({ kind: 'expense', category: 'job_part', from_account_id: WALLET, to_account_id: OUTSIDE, ...p })),
+  txn({ kind: 'income', category: 'job_payment', amount_cents: 14800, from_account_id: OUTSIDE, to_account_id: WALLET, occurred_on: day(188), job_id: jobs[2].id }),
 ];
 
 const makes: [string, string, [string, [string, number, number, [string, string][]][]][]][] = [
@@ -306,7 +394,7 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   cars,
   car_summaries,
   jobs,
-  job_summaries,
+  work_types,
   job_lines,
   items,
   tools,
@@ -327,6 +415,7 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   car_parts,
   // 4 L of oil from workshop stock into the Astra's small service (charged to you)
   stock_movements: [
+    jobOilMovement,
     {
       id: id(),
       seq: 1,
