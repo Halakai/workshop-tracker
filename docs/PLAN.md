@@ -781,3 +781,19 @@ Each step is shown in `demo.html` before it goes live.
   Settings → Hourly rate. `labor_price_cents` stays (0 on every job) so old app copies keep working.
 - **Demo:** `demo.html` now keeps changes in memory until reload (`src/demo/rpc.ts`: inserts, updates, the
   triggers' rules, job totals and the job functions).
+
+### R7-3 + R7-4 as built (01.12.2026, same branch)
+
+- **Database:** `20261201110000_car_entries.sql`: `car_services.kind` and per-kind fields (result, defects,
+  valid from/until, policy, cover, problem, system, `paid_by`, `next_due_on`, `next_due_km`), `car_service_lines`,
+  `service_items` (Lists → Service checklist), `transactions.made_by_service_id` (an entry's own money, replaced on
+  save, deleted with it), cost type "Service & repairs", `save_car_service()`, `add_service_stock_line()`, parts and
+  tyre sets on the workshop's own vehicles, settled cars' entries locked. Old services: types Technical inspection /
+  Tyres / Repair / Brakes became kinds, work prices became work lines. Tests `m21`.
+- **App:** the Add sheet starts with five tiles (Service · Inspection · Insurance · Tyres · Repair); customers'
+  cars get Job and "Done elsewhere". One entry page per kind (`/cars/:id/entries/new?kind=…`,
+  `/cars/:id/services/:id/edit`) with checklist, parts (bought, from stock, we had it), fees with last time's
+  prices, insurance cover, tyre jobs and set swaps, repair problem and system, the garage's work, Who paid, and
+  what's due next. History icons per kind; money made by an entry opens the entry.
+- **Due (R7-4):** `src/domain/due.ts`, `/due` page (overdue · soon · later, call button for customers), a Due tile
+  across the top of Home, the most urgent reminder on car cards, all of a car's reminders on its page.

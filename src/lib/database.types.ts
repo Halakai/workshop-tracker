@@ -828,6 +828,13 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "car_service_lines_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "car_service_lines_service_id_fkey";
             columns: ["service_id"];
             isOneToOne: false;
@@ -839,6 +846,13 @@ export type Database = {
             columns: ["stock_movement_id"];
             isOneToOne: true;
             referencedRelation: "stock_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_service_lines_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];
@@ -946,6 +960,13 @@ export type Database = {
             columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_services_paid_by_fkey";
+            columns: ["paid_by"];
+            isOneToOne: false;
+            referencedRelation: "accounts";
             referencedColumns: ["id"];
           },
           {
@@ -1918,7 +1939,22 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "service_items_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "service_items_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       service_types: {
         Row: {
@@ -2589,6 +2625,13 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "transactions_made_by_service_id_fkey";
+            columns: ["made_by_service_id"];
+            isOneToOne: false;
+            referencedRelation: "car_services";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "transactions_service_id_fkey";
             columns: ["service_id"];
             isOneToOne: false;
@@ -3249,7 +3292,6 @@ export type Database = {
         };
         Returns: string;
       };
-      admin_restore: { Args: { p_backup: Json }; Returns: Json };
       add_service_stock_line: {
         Args: {
           p_detail?: string;
@@ -3259,6 +3301,7 @@ export type Database = {
         };
         Returns: string;
       };
+      admin_restore: { Args: { p_backup: Json }; Returns: Json };
       admin_set_default_shares: {
         Args: { p_actor: string; p_shares: Json };
         Returns: undefined;
