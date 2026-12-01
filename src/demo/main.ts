@@ -2,6 +2,7 @@
 // leaves this computer and nothing is saved: every call to the database is answered here. Only the manuals' index is
 // real (scripts/manuals-dev.ts). Never part of the build.
 import { DEMO_TABLES, DEMO_USER } from './data';
+import { demoDelete, demoInsert, demoUpdate, derived, DEMO_RPC, type Row } from './rpc';
 
 // the sign-in is kept in memory, apart from a real one in this browser
 const memory = new Map<string, string>();
@@ -44,28 +45,59 @@ window.fetch = async (input, init) => {
   if (url.origin === window.location.origin) return realFetch(input, init);
   if (url.hostname !== host) return answer({ message: 'Not in the demo' }, 404);
 
-  const table = /\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)?.[1];
-  if (!table) return url.pathname.includes('/files/sign') ? answer({ links: {} }) : answer({ error: 'Not in the demo' }, 400);
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    // choosing a manual works; everything else is only looked at
-    if (table !== 'car_manuals') return answer({ message: 'This is a demo: nothing is saved.' }, 400);
-    const values = (await request.json()) as Record<string, unknown>;
-    const chosen = url.searchParams.get('id')?.replace(/^eq\./, '');
-    const row = DEMO_TABLES.car_manuals.find((r) => r.id === chosen);
-    if (row) Object.assign(row, values);
-    else DEMO_TABLES.car_manuals.push({ id: `demo-${Date.now()}`, ...values });
-    return answer(null, 204);
+  const single = (request.headers.get('accept') ?? '').includes('vnd.pgrst.object');
+  const reply = (rows: Row[]) => {
+    // without .select() the app asks for nothing back
+    if (request.method !== 'GET' && !(request.headers.get('prefer') ?? '').includes('return=representation')) return answer(null, 204);
+    if (single) return rows[0] ? answer(rows[0]) : answer({ code: 'PGRST116', message: 'none' }, 406);
+    return answer(rows);
+  };
+
+  // database functions the demo knows (src/demo/rpc.ts)
+  const rpc = /\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname)?.[1];
+  if (rpc) {
+    const run = DEMO_RPC[rpc];
+    if (!run) return answer({ message: 'This is a demo: that isn’t saved.' }, 400);
+    try {
+      const args = request.method === 'GET' ? Object.fromEntries(url.searchParams) : ((await request.json().catch(() => ({}))) as Row);
+      return answer(run(args) ?? null);
+    } catch (e) {
+      return answer({ code: '23514', message: (e as Error).message }, 400);
+    }
   }
 
-  let rows = DEMO_TABLES[table] ?? [];
-  for (const [column, filter] of url.searchParams) {
-    if (filter.startsWith('eq.')) rows = rows.filter((r) => String(r[column]) === filter.slice(3));
-    else if (filter.startsWith('gte.')) rows = rows.filter((r) => String(r[column]) >= filter.slice(4));
+  const table = /\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)?.[1];
+  if (!table) return url.pathname.includes('/files/sign') ? answer({ links: {} }) : answer({ error: 'Not in the demo' }, 400);
+  const matching = (all: Row[] = DEMO_TABLES[table] ?? []) => {
+    let rows = all;
+    for (const [column, filter] of url.searchParams) {
+      if (filter.startsWith('eq.')) rows = rows.filter((r) => String(r[column]) === filter.slice(3));
+      else if (filter.startsWith('gte.')) rows = rows.filter((r) => String(r[column]) >= filter.slice(4));
+      else if (filter.startsWith('in.(')) rows = rows.filter((r) => filter.slice(4, -1).split(',').includes(String(r[column])));
+    }
+    return rows;
+  };
+
+  // changes are kept in memory: they last until the page is reloaded
+  try {
+    if (request.method === 'POST') {
+      const body = (await request.json()) as Row | Row[];
+      const added = (Array.isArray(body) ? body : [body]).map((values) => demoInsert(table, values));
+      return reply(added);
+    }
+    if (request.method === 'PATCH') {
+      const values = (await request.json()) as Row;
+      return reply(matching().map((row) => demoUpdate(table, row, values)));
+    }
+    if (request.method === 'DELETE') return reply(demoDelete(table, matching()));
+  } catch (e) {
+    return answer({ code: '23514', message: (e as Error).message }, 400);
   }
+
+  let rows = matching(derived(table));
   const limit = Number(url.searchParams.get('limit') ?? 0);
   if (limit) rows = rows.slice(0, limit);
-  if ((request.headers.get('accept') ?? '').includes('vnd.pgrst.object')) return rows[0] ? answer(rows[0]) : answer({ code: 'PGRST116', message: 'none' }, 406);
-  return answer(rows);
+  return reply(rows);
 };
 
 void import('../main');

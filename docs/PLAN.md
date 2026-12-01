@@ -664,3 +664,136 @@ Each step is shown in `demo.html` before it goes live.
   Lists → Service types.
 - **To publish:** `npm run db:push`, `npx supabase functions deploy files --use-api` (new attachment types),
   merge to `main`.
+
+## 14. Vehicle value, work items in jobs, car entries by kind (R7, planned 01.12.2026)
+
+**Asked for:**
+- a price on the vehicles in Ours (we may have bought them), choosing whether it came out of the wallet or is only
+  the vehicle's value;
+- jobs: work items like From stock / Part bought / Other, each with its price and a done tick, and changing things
+  on the job page without going into Edit;
+- cars: services worked out properly by kind. A technical inspection isn't a service and can't be filled in like a
+  tyre change.
+
+**Your answers:** workshop vehicles get a price with who paid (wallet, a partner, or nobody through the app);
+members' cars only record a price, never from the wallet; "value" means both what we paid outside the app and what
+it's worth now. Work: remembered by name, starts with last time's price and shows the lowest and highest asked,
+fixed or hourly on every line (last time's choice first, never locked). Parts can belong to a work item: ticking
+the work ticks its parts, ticking all its parts ticks the work; when everything is ticked the job becomes Done by
+itself. Customers see the ticks. Tap a part of the job page to change just that. Car entries: Service, Inspection
+(with registration), Insurance, Tyres, Repair; prices and who paid go in the entry itself; a service is a checklist
+with details per item; tyre sets swap by themselves; every entry sets what's due next, with reminders on Home;
+customers' cars use the same kinds and a job's work items carry a kind; the workshop vehicles we keep get parts
+and tyre sets like members' cars.
+
+### Vehicle price and value (R7-1)
+
+- **Workshop vehicles we keep** (Ours → Workshop): purchase price with **Who paid**: Wallet · each partner ·
+  *Not through the app*. The last one is only a record: no money moves, and if the vehicle is ever sold, all the
+  sale money counts (nobody is paid back). Flips stay as they are.
+- **Members' cars:** *Bought for* (a record; the owner's money, never the wallet's).
+- **Worth now** on every Ours vehicle (an estimate with the day it was set); tap the figure on the car page to
+  update it. The Ours tab shows what the vehicles in view are worth together.
+- DB: `cars.bought_for_cents` (no purchase money entry at the same time), `cars.worth_cents`, `cars.worth_on`.
+
+### Work items in jobs (R7-2)
+
+- Job lines: **Work** · From stock · Part bought · Other. The single labor price goes: each job's labor price
+  becomes a work line named after the job (done when the job is Done or Paid), so totals and invoices stay the same.
+- **A work line:** name with type-ahead from the work list (`work_types`, remembered on save; Lists → Work, admins
+  rename, merge and delete), a kind (Service, Inspection, Insurance, Tyres, Repair or none; remembered per work),
+  and its price, **fixed** or **hours × rate**, chosen per line. A known work starts with last time's choice and
+  numbers and shows "last time 2 h × 25€ · asked 30–55€ (6×)". The first time, the hourly rate comes from Settings
+  (new: hourly rate).
+- **Ticks:** work lines (done) and parts (fitted). A part can belong to a work line (chosen when it's added, or
+  later). Ticking a work ticks its parts, unticking it unticks them; when all parts of a work are ticked, the work
+  is done; unticking one makes it not done. Other lines have no tick.
+- **Status:** when every work line and part is ticked, an Open job becomes Done (done today); unticking something
+  moves a Done job back to Open. Paid jobs aren't touched.
+- **Job page without Edit:** tap the customer and car, the mileage, the title, the notes or a line, and a small
+  window opens for just that. The Edit page keeps the Job ID and Delete. The job's "Work" text becomes its
+  **Title** (made from the work lines when left empty).
+- **Customer's key page:** every work line shows ✓ done or "in progress", and "3 of 5 done".
+- **Invoice:** every work line is a row (hourly: "2 h" and the rate as unit price).
+- **Car history:** a job shows the kinds of its work (Service · Tyres).
+- DB: `job_lines` kind `work`, `work_type_id`, `work_kind`, `hourly_rate_cents` (qty = hours, unit `h`),
+  `work_line_id` (a part's work), `done_at`, `done_by`; `work_types`; price figures per work;
+  `set_job_line_done()` applies the tick rules and the status in one go; the job key view gets the ticks.
+- V3 (quotes) builds on this: a quote is a job whose work and parts are only planned.
+
+### Car entries by kind (R7-3)
+
+The car's **Add** sheet starts with the work done on it: **Service · Inspection · Insurance · Tyres · Repair**,
+then the money (Part bought, Other cost, From stock, Purchase, Sell) as today. Customers' cars: Job, and the
+same five as "done elsewhere".
+
+Every entry has a date, mileage (where it fits), who did it (us, or a garage/station/company from a saved list),
+its **lines** with prices, receipts and photos. On the workshop's cars it has **Paid by** (Wallet or a partner)
+and saving it makes the money entry (one per entry; parts from stock as stock movements): no more "make a service,
+then add its costs". On members' cars the prices are the owner's (records); parts from workshop stock are charged
+to the owner as today. On customers' cars everything is a record.
+
+| Kind | What it asks |
+|---|---|
+| **Service** | kind (Small service, Big service… list); checklist (Lists → Service items: engine oil, oil filter, air filter, cabin filter, fuel filter, spark plugs, glow plugs, brake fluid, coolant, gearbox oil, timing belt kit, water pump, aux belt, brake pads and discs front/rear, wipers…); a ticked item can take a brand, a spec (5W-30, Mann W712), an amount and where it came from: bought (price) · from stock (item, amount) · we had it; the work price |
+| **Inspection** (with registration) | station (list), passed / failed + defects, fees as lines (Inspection, Registration, Road fee, Eco test…: a list, each starting with last time's price), valid until (+1 year) |
+| **Insurance** | company (list), AO / Kasko, policy number, price, valid from / until |
+| **Tyres** | seasonal swap · new tyres · puncture · balancing · alignment; a swap picks the set that goes on (→ On the car) and the one taken off becomes Stored (where, tread left); new tyres become a new set (details as today), the old ones stored or gone; a price per line |
+| **Repair** | what was wrong, the system (Engine, Gearbox & clutch, Brakes, Suspension & steering, Electrics, Exhaust, Cooling & A/C, Body, Other), what was done, parts (bought or from stock), work |
+
+- The workshop vehicles we keep (van…) get the Parts tab and tyre sets like members' cars. Flips don't.
+- Old services: Technical inspection → Inspection, Tyres → Tyres, Repair and Brakes → Repair, the rest → Service
+  (keeping its kind); a work price becomes a work line; costs filed under a service stay there.
+- DB: `car_services.kind` and the per-kind fields (result, defects, valid until, policy…), `car_service_lines`,
+  `service_items`, lists for fees, stations and insurers, `save_car_service()` (the entry, its lines, money and
+  stock in one go).
+
+### Due next and reminders (R7-4, the first part of V4)
+
+- Every entry can say what's due next: Service (in N km and/or N months; 15 000 km / 12 months first, then the
+  car's own last interval), Inspection and Insurance (valid until), Tyres (next swap: 15.11 for winter, 15.4 for
+  summer). A newer entry of the same kind replaces the reminder.
+- State: overdue · soon (30 days or 1 000 km, from the highest mileage known) · later.
+- Home gets a **Due** tile (overdue + soon) → a Due page; car cards and car pages show the next thing due.
+- A private car's reminders are only its owner's. Customers' cars: from "done elsewhere" entries; reminders from
+  jobs come with V4.
+
+### Steps
+
+| | Scope |
+|---|---|
+| **R7-1** | Vehicle price and value |
+| **R7-2** | Work items in jobs |
+| **R7-3** | Car entries by kind |
+| **R7-4** | Due next, Due page and Home tile |
+
+Each step is shown in `demo.html` before it goes live.
+
+### R7-1 + R7-2 as built (01.12.2026, branch `r7-work-and-entries`)
+
+- **Database:** `20261201090000_vehicle_value.sql` (`bought_for_cents`, `worth_cents`, `worth_on`; a purchase paid
+  through the app clears the outside price), `20261201100000_job_work.sql` (`work_types`, work lines, ticks,
+  `set_job_line_done()`, `rename_work_type()`, status triggers, `settings.hourly_rate_cents`, the key view's ticks;
+  every labor price became a work line named after the job, done and paid jobs fully ticked). Tests `m19`, `m20`.
+- **App:** "Not through the app" in Who paid (own vehicles), Worth on car pages, cards and the Ours tab; the job
+  page shows Work and parts with ticks, parts under their work ("Part for this"), progress, Title / Mileage / Notes
+  as tap-to-edit rows, the manual card below the work; new jobs take their work right away; Lists → Work;
+  Settings → Hourly rate. `labor_price_cents` stays (0 on every job) so old app copies keep working.
+- **Demo:** `demo.html` now keeps changes in memory until reload (`src/demo/rpc.ts`: inserts, updates, the
+  triggers' rules, job totals and the job functions).
+
+### R7-3 + R7-4 as built (01.12.2026, same branch)
+
+- **Database:** `20261201110000_car_entries.sql`: `car_services.kind` and per-kind fields (result, defects,
+  valid from/until, policy, cover, problem, system, `paid_by`, `next_due_on`, `next_due_km`), `car_service_lines`,
+  `service_items` (Lists → Service checklist), `transactions.made_by_service_id` (an entry's own money, replaced on
+  save, deleted with it), cost type "Service & repairs", `save_car_service()`, `add_service_stock_line()`, parts and
+  tyre sets on the workshop's own vehicles, settled cars' entries locked. Old services: types Technical inspection /
+  Tyres / Repair / Brakes became kinds, work prices became work lines. Tests `m21`.
+- **App:** the Add sheet starts with five tiles (Service · Inspection · Insurance · Tyres · Repair); customers'
+  cars get Job and "Done elsewhere". One entry page per kind (`/cars/:id/entries/new?kind=…`,
+  `/cars/:id/services/:id/edit`) with checklist, parts (bought, from stock, we had it), fees with last time's
+  prices, insurance cover, tyre jobs and set swaps, repair problem and system, the garage's work, Who paid, and
+  what's due next. History icons per kind; money made by an entry opens the entry.
+- **Due (R7-4):** `src/domain/due.ts`, `/due` page (overdue · soon · later, call button for customers), a Due tile
+  across the top of Home, the most urgent reminder on car cards, all of a car's reminders on its page.

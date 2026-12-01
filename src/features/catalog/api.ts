@@ -12,7 +12,7 @@ export type ExpenseCategory = Tables<'expense_categories'>;
 export type ToolCategory = Tables<'tool_categories'>;
 export type PhotoAlbum = Tables<'photo_albums'>;
 
-export type ListTable = 'item_categories' | 'units' | 'brands' | 'expense_categories' | 'tool_categories' | 'photo_albums' | 'service_types';
+export type ListTable = 'item_categories' | 'units' | 'brands' | 'expense_categories' | 'tool_categories' | 'photo_albums' | 'service_types' | 'service_items';
 
 export const catalogKeys: Record<ListTable, readonly string[]> = {
   item_categories: ['item_categories'],
@@ -22,6 +22,7 @@ export const catalogKeys: Record<ListTable, readonly string[]> = {
   tool_categories: ['tool_categories'],
   photo_albums: ['photo_albums'],
   service_types: ['service_types'],
+  service_items: ['service-items'],
 };
 
 export function useCategories() {
@@ -101,6 +102,18 @@ export function useAddServiceType() {
   return useMutation({
     mutationFn: async (values: TablesInsert<'service_types'>) => {
       const { data, error } = await supabase.from('service_types').insert(values).select().single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: invalidate,
+  });
+}
+
+export function useAddServiceItem() {
+  const invalidate = useInvalidate('service_items');
+  return useMutation({
+    mutationFn: async (values: TablesInsert<'service_items'>) => {
+      const { data, error } = await supabase.from('service_items').insert(values).select().single();
       if (error) throw error;
       return data;
     },

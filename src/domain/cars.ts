@@ -102,6 +102,14 @@ export function hasWorkshopMoney(car: Pick<CarOwnerFields, 'owner_kind'>): boole
   return car.owner_kind === 'workshop';
 }
 
+/**
+ * The vehicles in Ours (the workshop's own and members' cars) keep a price paid outside the app and what they're
+ * worth now (docs/PLAN.md §14, R7-1). Cars for sale and customers' cars don't.
+ */
+export function keepsValue(car: Pick<CarOwnerFields, 'owner_kind' | 'for_sale'>): boolean {
+  return carTab(car) === 'ours';
+}
+
 /** The word the owner field shows for the workshop. */
 export const WORKSHOP_OWNER = 'Workshop';
 

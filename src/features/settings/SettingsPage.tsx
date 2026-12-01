@@ -15,6 +15,8 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { imageToPngDataUrl } from '@/lib/image';
 import { syncErrorMessage } from '@/lib/errors';
 import { useSettings, useUpdateSettings, type Settings } from './api';
+import { SuffixInput } from '@/components/SuffixInput';
+import { centsToInput, parseMoney } from '@/domain/money';
 import { useDriveHealth } from '@/features/files/api';
 import { HardDrive } from 'lucide-react';
 
@@ -27,6 +29,7 @@ const schema = z.object({
   iban: z.string().trim().max(40),
   invoice_title: z.string().trim().min(1).max(40),
   invoice_footer: z.string().trim().max(500),
+  hourly_rate: z.string().refine((v) => !v.trim() || parseMoney(v) !== null, 'Enter an amount (or leave it empty)'),
 });
 type Values = z.infer<typeof schema>;
 
@@ -55,6 +58,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
       iban: settings.iban ?? '',
       invoice_title: settings.invoice_title,
       invoice_footer: settings.invoice_footer ?? '',
+      hourly_rate: settings.hourly_rate_cents != null ? centsToInput(settings.hourly_rate_cents) : '',
     },
   });
 
@@ -69,6 +73,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         iban: v.iban.replace(/\s+/g, ' ').toUpperCase() || null,
         invoice_title: v.invoice_title,
         invoice_footer: v.invoice_footer || null,
+        hourly_rate_cents: v.hourly_rate.trim() ? parseMoney(v.hourly_rate) : null,
       });
       toast.success('Settings saved');
     } catch (e) {
@@ -154,6 +159,11 @@ function SettingsForm({ settings }: { settings: Settings }) {
           <Field>
             <FieldLabel htmlFor="s-footer">Footer note</FieldLabel>
             <Textarea id="s-footer" rows={2} placeholder="e.g. Not subject to VAT. Thank you!" {...form.register('invoice_footer')} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="s-rate">Hourly rate</FieldLabel>
+            <SuffixInput id="s-rate" suffix="€/h" inputMode="decimal" {...form.register('hourly_rate')} />
+            <FieldDescription>What a job’s work starts with when it’s priced by the hour. Work done before starts with its own last price.</FieldDescription>
           </Field>
           <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
             {form.formState.isSubmitting && <Loader2 className="animate-spin" />}

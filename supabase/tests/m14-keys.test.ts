@@ -142,8 +142,9 @@ describe('what a job key shows', () => {
       photos: [{ id: shown.id }],
     });
     expect(view.job.lines).toEqual([
-      { description: 'Brake pads', qty: 1, unit: null, price_cents: 5678 },
-      { description: 'Disposal fee', qty: 2, unit: null, price_cents: 300 },
+      // R7-2: with their kind and tick (work first; this job has none)
+      { description: 'Brake pads', qty: 1, unit: null, price_cents: 5678, kind: 'bought', done: false },
+      { description: 'Disposal fee', qty: 2, unit: null, price_cents: 300, kind: 'other', done: false },
     ]);
     const text = JSON.stringify(view);
     for (const secret of ['13579', 'Secret Supplier', 'INTERNAL-NOTE', 'Ivan Secret-Customer', hidden.id, 'cost', 'settle', 'share']) {

@@ -57,6 +57,9 @@ const car = (ref: string, values: Row): Row => ({
   owner_contact: null,
   for_sale: true,
   is_private: false,
+  bought_for_cents: null,
+  worth_cents: null,
+  worth_on: null,
   ...stamps(40),
   ...values,
 });
@@ -66,8 +69,8 @@ const cars: Row[] = [
   car('CAR-002', { make: 'Škoda', model: 'Octavia', generation: 'II (1Z)', year: 2008, engine: '1.9 TDI 77 kW (105 HP)', plate: 'ČK555CD', status: 'listed', asking_price_cents: 420000 }),
   car('CAR-001', { make: 'BMW', model: '3 Series', generation: 'E46', year: 2003, engine: '320d 2.0 110 kW (150 HP)', plate: null, status: 'sold', sale_date: day(60), buyer: contact(0), settled_at: `${day(50)}T09:00:00Z` }),
   // the workshop's own van, a private car of yours, the partner's car, and two customers' cars
-  car('CAR-004', { make: 'Volkswagen', model: 'Caddy', generation: null, year: 2009, engine: '1.9 TDI 77 kW (105 HP)', plate: 'ZG4455RA', for_sale: false, colour: 'White', mileage_km: 301000 }),
-  car('CAR-005', { make: 'Opel', model: 'Astra', generation: 'H', year: 2007, engine: '1.9 CDTI 88 kW (120 HP)', plate: 'ZG777IV', owner_kind: 'member', owner_member_id: ME, for_sale: false, is_private: true, seller_id: null, seller: null, mileage_km: 243500, colour: 'Black' }),
+  car('CAR-004', { make: 'Volkswagen', model: 'Caddy', generation: null, year: 2009, engine: '1.9 TDI 77 kW (105 HP)', plate: 'ZG4455RA', for_sale: false, colour: 'White', mileage_km: 301000, bought_for_cents: 350000, worth_cents: 320000, worth_on: day(30) }),
+  car('CAR-005', { make: 'Opel', model: 'Astra', generation: 'H', year: 2007, engine: '1.9 CDTI 88 kW (120 HP)', plate: 'ZG777IV', owner_kind: 'member', owner_member_id: ME, for_sale: false, is_private: true, seller_id: null, seller: null, mileage_km: 243500, colour: 'Black', bought_for_cents: 380000, worth_cents: 250000, worth_on: day(60) }),
   car('CAR-006', { make: 'Škoda', model: 'Octavia', generation: 'I (1U)', year: 2004, engine: '1.9 TDI 66 kW (90 HP)', plate: 'ZG100MK', owner_kind: 'member', owner_member_id: PARTNER, for_sale: false, seller_id: null, seller: null, mileage_km: 388000, ...stamps(70), created_by: PARTNER }),
   car('CAR-007', { make: 'Volkswagen', model: 'Passat', generation: 'B5.5 (3BG)', year: 2003, engine: '1.9 TDI 96 kW (130 HP)', plate: 'VŽ987XY', colour: 'Blue', mileage_km: null, ...ownedBy(0), ...stamps(200) }),
   car('CAR-008', { make: 'Renault', model: 'Megane', generation: 'II', year: 2006, engine: '1.5 dCi 78 kW (106 HP)', plate: 'KR321EF', colour: 'Red', mileage_km: null, ...ownedBy(1), ...stamps(6) }),
@@ -76,7 +79,7 @@ const car_summaries: Row[] = [
   { car_id: cars[0].id, purchase_cents: 90000, stock_cents: 8200, parts_cents: 21500, other_costs_cents: 4300, sale_cents: 0, sale_count: 0 },
   { car_id: cars[1].id, purchase_cents: 260000, stock_cents: 4100, parts_cents: 38000, other_costs_cents: 9000, sale_cents: 0, sale_count: 0 },
   { car_id: cars[2].id, purchase_cents: 180000, stock_cents: 6000, parts_cents: 42000, other_costs_cents: 7000, sale_cents: 310000, sale_count: 1 },
-  { car_id: cars[3].id, purchase_cents: 350000, stock_cents: 3200, parts_cents: 0, other_costs_cents: 25000, sale_cents: 0, sale_count: 0 },
+  { car_id: cars[3].id, purchase_cents: 0, stock_cents: 3200, parts_cents: 14000, other_costs_cents: 25000, sale_cents: 0, sale_count: 0 },
 ];
 
 const job = (ref: string, customer: number, values: Row): Row => ({
@@ -96,18 +99,71 @@ const job = (ref: string, customer: number, values: Row): Row => ({
   ...values,
 });
 const jobs: Row[] = [
-  job('JOB-012', 0, { car_id: cars[6].id, mileage_km: 251300, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Big service: timing belt, water pump, all filters', labor_price_cents: 18000, status: 'open' }),
-  job('JOB-011', 1, { car_id: cars[7].id, mileage_km: 176400, car_make: 'Renault', car_model: 'Megane', car_generation: 'II', car_year: 2006, car_engine: '1.5 dCi 78 kW (106 HP)', car_plate: 'KR321EF', description: 'Front brake discs and pads', labor_price_cents: 6000, status: 'done', done_on: day(3) }),
-  job('JOB-008', 0, { car_id: cars[6].id, mileage_km: 236900, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Oil and filters, rear brake pads', labor_price_cents: 5000, status: 'paid', done_on: day(190), ...stamps(195) }),
+  job('JOB-012', 0, { car_id: cars[6].id, mileage_km: 251300, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Big service: timing belt, water pump, all filters', labor_price_cents: 0, status: 'open' }),
+  job('JOB-011', 1, { car_id: cars[7].id, mileage_km: 176400, car_make: 'Renault', car_model: 'Megane', car_generation: 'II', car_year: 2006, car_engine: '1.5 dCi 78 kW (106 HP)', car_plate: 'KR321EF', description: 'Front brake discs and pads', labor_price_cents: 0, status: 'done', done_on: day(3) }),
+  job('JOB-008', 0, { car_id: cars[6].id, mileage_km: 236900, car_make: 'Volkswagen', car_model: 'Passat', car_generation: 'B5.5 (3BG)', car_year: 2003, car_engine: '1.9 TDI 96 kW (130 HP)', car_plate: 'VŽ987XY', description: 'Oil and filters, rear brake pads', labor_price_cents: 0, status: 'paid', done_on: day(190), ...stamps(195) }),
 ];
-const job_summaries: Row[] = [
-  { job_id: jobs[0].id, lines_cents: 23400, labor_cents: 18000, payments_cents: 0, stock_cents: 0, parts_cents: 17900 },
-  { job_id: jobs[1].id, lines_cents: 11500, labor_cents: 6000, payments_cents: 0, stock_cents: 0, parts_cents: 8200 },
-  { job_id: jobs[2].id, lines_cents: 9800, labor_cents: 5000, payments_cents: 14800, stock_cents: 6100, parts_cents: 0 },
+
+// the work done before (R7-2): remembered by name, with its kind
+const work_types: Row[] = (
+  [
+    ['Timing belt and water pump', 'service'],
+    ['Oil and filters', 'service'],
+    ['Front brake discs and pads', 'repair'],
+    ['Rear brake pads', 'repair'],
+    ['Wheel alignment', 'tyres'],
+    ['Diagnostics', null],
+  ] as const
+).map(([name, kind]) => ({ id: id(), name, kind, ...stamps(200) }));
+const typeNamed = (name: string) => work_types.find((t) => t.name === name)!;
+
+const jobLine = (j: Row, ago: number, values: Row): Row => ({
+  id: id(),
+  job_id: j.id,
+  qty: 1,
+  unit: null,
+  movement: null,
+  purchase: null,
+  transaction_id: null,
+  stock_movement_id: null,
+  work_type_id: null,
+  work_kind: null,
+  hourly_rate_cents: null,
+  work_line_id: null,
+  done_at: null,
+  done_by: null,
+  sort_order: 0,
+  ...stamps(ago),
+  ...values,
+});
+const ticked = (ago: number): Row => ({ done_at: `${day(ago)}T15:00:00Z`, done_by: ME });
+const work = (j: Row, ago: number, name: string, values: Row): Row => {
+  const t = typeNamed(name);
+  return jobLine(j, ago, { kind: 'work', description: name, work_type_id: t.id, work_kind: t.kind, ...values });
+};
+// parts bought for jobs: the line and its purchase (added to the money below)
+const jobPurchases: Row[] = [];
+const bought = (j: Row, ago: number, description: string, price: number, cost: number, values: Row = {}): Row => {
+  const purchase = { id: id(), amount_cents: cost, from_account_id: WALLET, counterparty: 'Tokić', occurred_on: day(ago) };
+  jobPurchases.push({ ...purchase, job_id: j.id, description, ...stamps(ago) });
+  return jobLine(j, ago, { kind: 'bought', description, sale_price_cents: price, transaction_id: purchase.id, purchase, ...values });
+};
+
+const [belt, oil] = [
+  work(jobs[0], 5, 'Timing belt and water pump', { qty: 4, unit: 'h', hourly_rate_cents: 3000, sale_price_cents: 12000 }),
+  work(jobs[0], 5, 'Oil and filters', { sale_price_cents: 6000, ...ticked(1) }),
 ];
+const discs = work(jobs[1], 4, 'Front brake discs and pads', { sale_price_cents: 6000, ...ticked(3) });
 const job_lines: Row[] = [
-  { id: id(), job_id: jobs[0].id, kind: 'bought', description: 'Timing belt kit with water pump', qty: 1, unit: null, sale_price_cents: 16900, movement: null, purchase: { id: id(), amount_cents: 13200, from_account_id: WALLET, counterparty: 'Tokić', occurred_on: day(5) }, ...stamps(5) },
-  { id: id(), job_id: jobs[0].id, kind: 'bought', description: 'Filters: oil, air, fuel, pollen', qty: 1, unit: null, sale_price_cents: 6500, movement: null, purchase: { id: id(), amount_cents: 4700, from_account_id: WALLET, counterparty: 'Tokić', occurred_on: day(5) }, ...stamps(5) },
+  belt,
+  oil,
+  bought(jobs[0], 5, 'Timing belt kit with water pump', 16900, 13200, { work_line_id: belt.id }),
+  bought(jobs[0], 5, 'Filters: oil, air, fuel, pollen', 6500, 4700, { work_line_id: oil.id, ...ticked(1) }),
+  jobLine(jobs[0], 5, { kind: 'other', description: 'Disposal of old oil', sale_price_cents: 500 }),
+  discs,
+  bought(jobs[1], 4, 'Brake discs and pads, front (TRW)', 11500, 8200, { work_line_id: discs.id, ...ticked(3) }),
+  work(jobs[2], 195, 'Oil and filters', { sale_price_cents: 3500, ...ticked(190) }),
+  work(jobs[2], 195, 'Rear brake pads', { sale_price_cents: 1500, ...ticked(190) }),
 ];
 
 const category = { id: id(), name: 'Filters', code: 'FIL' };
@@ -137,6 +193,42 @@ const items: Row[] = [
   item('Air filter Octavia II', 'FIL-MANN-002', 4, 1, 4400),
   item('Engine oil 5W-40 VW 505.01', 'FLD-CAST-001', 12, 5, 8400),
 ];
+// oil comes in litres
+Object.assign(items[2], { unit: { id: id(), name: 'L', whole_only: false }, brand: { id: id(), name: 'Castrol', code: 'CAST' } });
+
+// 4.5 L of oil from stock on JOB-008, fitted with its oil change
+const jobOilMovement: Row = {
+  id: id(),
+  seq: 0,
+  item_id: items[2].id,
+  item: { id: items[2].id, name: items[2].name, part_number: items[2].part_number, unit: { name: 'L', whole_only: false } },
+  type: 'use_job',
+  occurred_on: day(190),
+  qty_delta: -4.5,
+  value_delta_cents: -3150,
+  car_id: null,
+  job_id: jobs[2].id,
+  service_id: null,
+  supplier: null,
+  reason: null,
+  note: null,
+  transaction_id: null,
+  reverses_id: null,
+  ...stamps(190),
+};
+job_lines.push(
+  jobLine(jobs[2], 190, {
+    kind: 'stock',
+    description: items[2].name,
+    qty: 4.5,
+    unit: 'L',
+    sale_price_cents: 9800,
+    stock_movement_id: jobOilMovement.id,
+    movement: { id: jobOilMovement.id, item_id: items[2].id, qty_delta: -4.5, value_delta_cents: -3150 },
+    work_line_id: job_lines[7].id,
+    ...ticked(190),
+  }),
+);
 
 const tool = (name: string, code: string, values: Row = {}): Row => ({
   id: id(),
@@ -168,8 +260,8 @@ const tool = (name: string, code: string, values: Row = {}): Row => ({
 });
 const tools: Row[] = [tool('Torque wrench 40–200 Nm', 'T-001'), tool('PD locking tool set T10050', 'T-002', { lent_to: 'Marko', lent_on: day(12) }), tool('Spring compressor', 'T-003')];
 
-// services and parts (V2): your private Astra, the workshop's van, Ana's Passat
-const service_types: Row[] = ['Small service', 'Big service', 'Timing belt', 'Tyres', 'Brakes', 'Technical inspection', 'Repair', 'Other'].map((name, i) => ({
+// entries (V2, by kind since R7-3): your private Astra, the workshop's van, Ana's Passat
+const service_types: Row[] = ['Small service', 'Big service', 'Timing belt', 'Other'].map((name, i) => ({
   id: id(),
   name,
   sort_order: (i + 1) * 10,
@@ -190,17 +282,83 @@ const service = (car: Row, ago: number, values: Row): Row => ({
   garage: null,
   labor_cents: null,
   notes: null,
+  kind: 'service',
+  paid_by: null,
+  result: null,
+  defects: null,
+  valid_from: null,
+  valid_until: null,
+  policy_number: null,
+  cover: null,
+  problem: null,
+  system: null,
+  next_due_on: null,
+  next_due_km: null,
   ...stamps(ago),
   ...values,
 });
 const [astra, van, passat] = [cars[4], cars[3], cars[6]];
+const yearAfter = (ago: number) => day(ago - 365);
 const car_services: Row[] = [
-  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Oil, oil and air filter' }),
-  service(astra, 30, { mileage_km: 241500, ...typeOf('Tyres'), description: 'Winter tyres on', garage: 'Vulkanizer Horvat', labor_cents: 2000 }),
-  service(astra, 400, { mileage_km: 215000, ...typeOf('Technical inspection'), garage: 'STP Zagreb', labor_cents: 4500 }),
-  service(van, 12, { mileage_km: 300800, ...typeOf('Brakes'), description: 'Front pads and discs' }),
-  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač', labor_cents: 45000 }),
+  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Checked the brakes and the coolant, all good', next_due_km: 256800, next_due_on: day(25 - 365) }),
+  service(astra, 30, { kind: 'tyres', mileage_km: 241500, garage: 'Vulkanizer Horvat', next_due_on: '2027-04-15' }),
+  service(astra, 340, { kind: 'inspection', mileage_km: 216000, garage: 'STP Zagreb', result: 'passed', valid_until: yearAfter(340) }),
+  service(astra, 338, { kind: 'insurance', garage: 'Croatia osiguranje', cover: 'ao', policy_number: 'AO-2025-114477', valid_from: day(338), valid_until: yearAfter(338) }),
+  service(van, 12, { kind: 'repair', mileage_km: 300800, system: 'brakes', problem: 'Brakes squealing, front pads worn down', description: 'Front pads and discs', paid_by: WALLET }),
+  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač', next_due_km: 250000 }),
 ];
+// what the entries are made of
+const entryLine = (s: Row, values: Row): Row => ({
+  id: id(),
+  service_id: s.id,
+  detail: null,
+  qty: null,
+  unit: null,
+  source: null,
+  price_cents: null,
+  stock_movement_id: null,
+  sort_order: 0,
+  ...stamps(Math.max(0, Math.round((Date.now() - Date.parse(String(s.performed_on))) / 86_400_000))),
+  ...values,
+});
+const astraOilMovementId = id();
+const car_service_lines: Row[] = [
+  entryLine(car_services[0], { kind: 'item', name: 'Engine oil', detail: '5W-40 VW 505.01', qty: 4, unit: 'L', source: 'stock', price_cents: 2800, stock_movement_id: astraOilMovementId, sort_order: 1 }),
+  entryLine(car_services[0], { kind: 'item', name: 'Oil filter', detail: 'MANN HU 712/11 x', source: 'bought', price_cents: 900, sort_order: 2 }),
+  entryLine(car_services[0], { kind: 'item', name: 'Air filter', detail: 'MANN C 30 005', source: 'bought', price_cents: 1600, sort_order: 3 }),
+  entryLine(car_services[1], { kind: 'work', name: 'Seasonal swap', price_cents: 2000, sort_order: 1 }),
+  entryLine(car_services[1], { kind: 'work', name: 'Balancing', price_cents: 1200, sort_order: 2 }),
+  entryLine(car_services[2], { kind: 'fee', name: 'Technical inspection', price_cents: 2800, sort_order: 1 }),
+  entryLine(car_services[2], { kind: 'fee', name: 'Registration', price_cents: 4500, sort_order: 2 }),
+  entryLine(car_services[2], { kind: 'fee', name: 'Road fee', price_cents: 12000, sort_order: 3 }),
+  entryLine(car_services[3], { kind: 'fee', name: 'AO insurance', price_cents: 29000, sort_order: 1 }),
+  entryLine(car_services[4], { kind: 'item', name: 'Brake pads front', detail: 'TRW', source: 'bought', price_cents: 6000, sort_order: 1 }),
+  entryLine(car_services[4], { kind: 'item', name: 'Brake discs front', detail: 'TRW', source: 'bought', price_cents: 8000, sort_order: 2 }),
+  entryLine(car_services[5], { kind: 'work', name: 'Work (VW servis Kovač)', price_cents: 45000, sort_order: 1 }),
+];
+const service_items: Row[] = (
+  [
+    ['Engine oil', 'L'],
+    ['Oil filter', null],
+    ['Air filter', null],
+    ['Cabin filter', null],
+    ['Fuel filter', null],
+    ['Spark plugs', null],
+    ['Glow plugs', null],
+    ['Brake fluid', 'L'],
+    ['Coolant', 'L'],
+    ['Gearbox oil', 'L'],
+    ['Timing belt kit', null],
+    ['Water pump', null],
+    ['Auxiliary belt', null],
+    ['Brake pads front', null],
+    ['Brake pads rear', null],
+    ['Brake discs front', null],
+    ['Brake discs rear', null],
+    ['Wiper blades', null],
+    ['Battery', null],
+  ] as const
+).map(([name, unit], i) => ({ id: id(), name, unit, sort_order: (i + 1) * 10, ...stamps(200) }));
 const brand = (name: string) => ({ id: id(), name });
 const part = (values: Row): Row => ({
   id: id(),
@@ -223,8 +381,8 @@ const car_parts: Row[] = [
   part({ id: '00000000-0000-4000-9000-000000000101', kind: 'tyres', name: 'Winter tyres', brand: brand('Nokian'), price_cents: 36000, bought_on: day(400), bought_from: 'Vulkanizer Horvat', fitted_km: 241500, service_id: car_services[1].id, details: { season: 'winter', size: '205/55 R16', load_speed: '91H', dot: '3823', count: '4', on_rims: 'yes' } }),
   part({ kind: 'tyres', name: 'Summer tyres', brand: brand('Michelin'), price_cents: 42000, bought_on: day(600), bought_from: 'Vulkanizer Horvat', fitted_km: 222000, state: 'stored', details: { season: 'summer', size: '205/55 R16', load_speed: '91V', dot: '1219', count: '4', tread_mm: '5', on_rims: 'no' }, notes: 'In the attic' }),
   part({ kind: 'battery', name: 'Battery', brand: brand('Varta'), part_number: 'E11', price_cents: 11500, bought_on: day(250), bought_from: 'Tokić', fitted_km: 230100, details: { capacity_ah: '74', cca: '680', technology: 'standard', warranty_until: '2028-03-12' } }),
-  part({ kind: 'filter', name: 'Oil filter', brand: brand('MANN'), part_number: 'HU 712/11 x', price_cents: 900, bought_on: day(26), bought_from: 'Tokić', fitted_km: 241800, service_id: car_services[0].id, details: { filter_type: 'oil' } }),
-  part({ kind: 'filter', name: 'Air filter', brand: brand('MANN'), part_number: 'C 30 005', price_cents: 1600, bought_on: day(26), bought_from: 'Tokić', fitted_km: 241800, service_id: car_services[0].id, details: { filter_type: 'air' } }),
+  // the van's tyres (R7-3: the workshop's own vehicles keep parts too; their money goes in as entries and costs)
+  part({ car_id: van.id, kind: 'tyres', name: 'All-season tyres', brand: brand('Continental'), bought_on: day(300), fitted_km: 290000, details: { season: 'all_season', size: '195/65 R15', count: '4' } }),
 ];
 
 const txn = (values: Row): Row => ({
@@ -233,6 +391,7 @@ const txn = (values: Row): Row => ({
   car: null,
   job_id: null,
   service_id: null,
+  made_by_service_id: null,
   counterparty: null,
   currency: 'EUR',
   description: null,
@@ -250,8 +409,9 @@ const transactions: Row[] = [
   txn({ kind: 'expense', category: 'car_purchase', amount_cents: 90000, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(40), car_id: cars[0].id, car: carOf(cars[0]), description: 'Purchase', counterparty: 'Auto Kuća Sjever' }),
   txn({ kind: 'expense', category: 'car_part', amount_cents: 21500, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(22), car_id: cars[0].id, car: carOf(cars[0]), description: 'Front struts, pair', counterparty: 'Tokić' }),
   txn({ kind: 'expense', category: 'workshop_expense', amount_cents: 8900, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(9), description: 'Electricity' }),
-  txn({ kind: 'expense', category: 'car_part', amount_cents: 14000, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(12), car_id: van.id, car: carOf(van), description: 'Front pads and discs', counterparty: 'Tokić', service_id: car_services[3].id }),
-  txn({ kind: 'expense', category: 'job_part', amount_cents: 13200, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(5), job_id: jobs[0].id, description: 'Timing belt kit', counterparty: 'Tokić' }),
+  txn({ kind: 'expense', category: 'car_part', amount_cents: 14000, from_account_id: WALLET, to_account_id: OUTSIDE, occurred_on: day(12), car_id: van.id, car: carOf(van), description: 'Repair: parts', counterparty: 'Tokić', service_id: car_services[4].id, made_by_service_id: car_services[4].id }),
+  ...jobPurchases.map((p) => txn({ kind: 'expense', category: 'job_part', from_account_id: WALLET, to_account_id: OUTSIDE, ...p })),
+  txn({ kind: 'income', category: 'job_payment', amount_cents: 14800, from_account_id: OUTSIDE, to_account_id: WALLET, occurred_on: day(188), job_id: jobs[2].id }),
 ];
 
 const makes: [string, string, [string, [string, number, number, [string, string][]][]][]][] = [
@@ -303,7 +463,7 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   cars,
   car_summaries,
   jobs,
-  job_summaries,
+  work_types,
   job_lines,
   items,
   tools,
@@ -313,13 +473,22 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   car_generations,
   activity_log,
   car_manuals: [],
+  expense_categories: ['Registration / transfer', 'Technical inspection', 'Transport / towing', 'Ads', 'Insurance', 'Service & repairs', 'Tools', 'Other'].map((name, i) => ({
+    id: id(),
+    name,
+    sort_order: (i + 1) * 10,
+    ...stamps(200),
+  })),
   service_types,
   car_services,
   car_parts,
+  car_service_lines,
+  service_items,
   // 4 L of oil from workshop stock into the Astra's small service (charged to you)
   stock_movements: [
+    jobOilMovement,
     {
-      id: id(),
+      id: astraOilMovementId,
       seq: 1,
       item_id: items[2].id,
       item: { id: items[2].id, name: items[2].name, part_number: items[2].part_number, unit: { name: 'L', whole_only: false } },

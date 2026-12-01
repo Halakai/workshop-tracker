@@ -23,6 +23,8 @@ const CarPage = lazy(() => cars().then((m) => ({ default: m.CarPage })));
 const CarFormPage = lazy(() => cars().then((m) => ({ default: m.CarFormPage })));
 const ServicePage = lazy(() => cars().then((m) => ({ default: m.ServicePage })));
 const PartFormPage = lazy(() => cars().then((m) => ({ default: m.PartFormPage })));
+const EntryFormPage = lazy(() => cars().then((m) => ({ default: m.EntryFormPage })));
+const DuePage = lazy(() => cars().then((m) => ({ default: m.DuePage })));
 const AccountPage = lazy(() => import('@/features/account/AccountPage').then((m) => ({ default: m.AccountPage })));
 const carLists = () => import('@/features/catalog/CarCatalogPages');
 const CarMakesPage = lazy(() => carLists().then((m) => ({ default: m.CarMakesPage })));
@@ -81,6 +83,7 @@ export const router = createHashRouter([
           // old links and bookmarks (the section used to be called Stock)
           { path: 'stock/*', element: <LegacyRedirect from="/stock" to="/inventory" /> },
           { path: 'cars', element: <CarsListPage /> },
+          { path: 'due', element: <DuePage /> },
           { path: 'cars/new', element: <CarFormPage /> },
           { path: 'cars/:id', element: <CarPage /> },
           { path: 'cars/:id/edit', element: <CarFormPage /> },
@@ -88,6 +91,8 @@ export const router = createHashRouter([
           { path: 'cars/:id/website', element: <CarWebsitePage /> },
           { path: 'cars/:id/manual', element: <CarManualPage /> },
           { path: 'cars/:id/services/:serviceId', element: <ServicePage /> },
+          { path: 'cars/:id/services/:serviceId/edit', element: <EntryFormPage /> },
+          { path: 'cars/:id/entries/new', element: <EntryFormPage /> },
           { path: 'cars/:id/parts/new', element: <PartFormPage /> },
           { path: 'cars/:id/parts/:partId', element: <PartFormPage /> },
           { path: 'money', element: <MoneyPage /> },

@@ -12,10 +12,12 @@ import { formatMoney } from '@/domain/money';
 import { formatDate } from '@/domain/dates';
 import { formatInteger, formatQuantity, toMilli } from '@/domain/quantity';
 import { cn } from '@/lib/utils';
-import { jobDate, type Job } from '@/features/jobs/api';
+import { jobDate, useJobWorkKinds, type Job } from '@/features/jobs/api';
+import { workKindLabel } from '@/domain/work';
 import type { Car } from './api';
 import { serviceTitle, useCarParts, useCarServices, useServiceMoney } from './services';
-import { ServiceDrawer } from './ServiceDrawer';
+import { ENTRY_ICONS } from './entryIcons';
+import type { EntryKind } from '@/domain/carEntries';
 
 interface Entry {
   key: string;
@@ -36,7 +38,7 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
   const navigate = useNavigate();
   const services = useCarServices(car.id);
   const money = useServiceMoney(car);
-  const [adding, setAdding] = useState(false);
+  const workKinds = useJobWorkKinds();
   const workshop = hasWorkshopMoney(car);
 
   const entries = useMemo(() => {
@@ -45,12 +47,19 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
       date: s.performed_on,
       created: s.created_at,
       to: `/cars/${car.id}/services/${s.id}`,
-      icon: Wrench,
+      icon: ENTRY_ICONS[s.kind as EntryKind] ?? Wrench,
       title: serviceTitle(s),
-      meta: [s.mileage_km != null && `${formatInteger(s.mileage_km)} km`, s.garage ?? 'by us'].filter(Boolean).join(' · '),
+      meta: [
+        s.mileage_km != null && `${formatInteger(s.mileage_km)} km`,
+        s.valid_until && `valid until ${formatDate(s.valid_until)}`,
+        s.garage ?? (s.kind === 'inspection' || s.kind === 'insurance' ? null : 'by us'),
+      ]
+        .filter(Boolean)
+        .join(' · '),
       total: money.total(s),
     }));
     for (const job of jobs) {
+      const kinds = (workKinds.get(job.id) ?? []).map(workKindLabel).filter(Boolean).join(' · ');
       list.push({
         key: `job:${job.id}`,
         date: jobDate(job),
@@ -58,7 +67,7 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
         to: `/jobs/${job.id}`,
         icon: Wrench,
         title: job.description,
-        meta: [job.ref, jobStatusLabel(job.status as JobStatus), job.mileage_km != null && `${formatInteger(job.mileage_km)} km`].filter(Boolean).join(' · '),
+        meta: [kinds, job.ref, jobStatusLabel(job.status as JobStatus), job.mileage_km != null && `${formatInteger(job.mileage_km)} km`].filter(Boolean).join(' · '),
         total: job.totals.due,
       });
     }
@@ -90,7 +99,7 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
       }
     }
     return newestFirst(list);
-  }, [services.data, jobs, money, car.id, car.owner_kind]);
+  }, [services.data, jobs, money, car.id, car.owner_kind, workKinds]);
 
   const totals = historyTotals(entries, new Date().getFullYear());
 
@@ -114,8 +123,8 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
               </Link>
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-            <Plus /> Service
+          <Button variant="outline" size="sm" onClick={() => navigate(`/cars/${car.id}/entries/new`)}>
+            <Plus /> Entry
           </Button>
         </div>
         )}
@@ -156,7 +165,6 @@ export function CarHistory({ car, jobs, showAdd = true }: { car: Car; jobs: Job[
           })}
         </ul>
       )}
-      <ServiceDrawer car={car} open={adding} onOpenChange={setAdding} onSaved={(id) => navigate(`/cars/${car.id}/services/${id}`)} />
     </section>
   );
 }

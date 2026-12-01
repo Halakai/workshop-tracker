@@ -1,8 +1,12 @@
 // Services and parts of a car (docs/PLAN.md §13, V2): the database side.
+import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import type { Tables, TablesInsert, TablesUpdate } from '@/lib/database.types';
-import { serviceTotal } from '@/domain/carServices';
+import type { Json, Tables, TablesInsert, TablesUpdate } from '@/lib/database.types';
+import { entryTitle, entryTotal, pricesByName } from '@/domain/carEntries';
+import { todayIso } from '@/domain/dates';
+import { buildUseOnCar } from '@/domain/stock';
+import { stockOf, usePostMovement, type Item } from '@/features/inventory/api';
 import { carKeys, useCarMoney, useCarStock } from './api';
 
 export type ServiceType = Tables<'service_types'>;
@@ -25,6 +29,7 @@ export function useServiceTypes() {
   });
 }
 
+/** A car's entries (services, inspections, insurance, tyres, repairs), newest first, each with its lines. */
 export function useCarServices(carId: string | undefined) {
   return useQuery({
     queryKey: serviceKeys.services(carId ?? ''),
@@ -32,16 +37,130 @@ export function useCarServices(carId: string | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('car_services')
-        .select('*, type:service_types(id, name)')
+        .select('*, type:service_types(id, name), lines:car_service_lines(*)')
         .eq('car_id', carId!)
         .order('performed_on', { ascending: false })
         .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data.map((s) => ({ ...s, lines: [...(s.lines ?? [])].sort((a, b) => a.sort_order - b.sort_order) }));
+    },
+  });
+}
+export type CarService = NonNullable<ReturnType<typeof useCarServices>['data']>[number];
+export type EntryLine = CarService['lines'][number];
+
+/** The service checklist (Lists → Service checklist). */
+export function useServiceItems() {
+  return useQuery({
+    queryKey: ['service-items'],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('service_items').select('*').order('sort_order').order('name');
       if (error) throw error;
       return data;
     },
   });
 }
-export type CarService = NonNullable<ReturnType<typeof useCarServices>['data']>[number];
+export type ServiceItem = NonNullable<ReturnType<typeof useServiceItems>['data']>[number];
+
+/** Earlier entries' prices by line name: each line starts with last time's price. */
+export function useEntryPrices() {
+  const lines = useQuery({
+    queryKey: ['entry-prices'],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('car_service_lines').select('name, price_cents, created_at, source').not('price_cents', 'is', null);
+      if (error) throw error;
+      return data;
+    },
+  });
+  // what stock cost us isn't a price anybody asked
+  return useMemo(() => pricesByName((lines.data ?? []).filter((l) => l.source !== 'stock')), [lines.data]);
+}
+
+/** An entry's title, with a tyre entry's jobs. */
+export function entryTitleOf(s: Pick<CarService, 'kind' | 'description' | 'type' | 'result' | 'cover' | 'system' | 'problem' | 'lines'>): string {
+  return entryTitle(s, s.kind === 'tyres' ? s.lines.filter((l) => l.kind !== 'item').map((l) => l.name) : []);
+}
+
+export interface EntryStockPart {
+  item: Item;
+  qtyMilli: number;
+  name: string;
+  detail: string | null;
+}
+
+export interface SaveEntryArgs {
+  id?: string;
+  car: { id: string };
+  entry: Record<string, unknown>;
+  lines: Record<string, unknown>[];
+  paidBy: string | null;
+  tyres: Record<string, unknown> | null;
+  /** parts from workshop stock to post and add (new ones only) */
+  stock: EntryStockPart[];
+}
+
+/**
+ * Saves an entry with its lines, its money (the workshop's cars) and tyre sets, then posts the parts taken from
+ * workshop stock and adds them to it.
+ */
+export function useSaveEntry() {
+  const invalidate = useInvalidate();
+  const post = usePostMovement();
+  return useMutation({
+    mutationFn: async (a: SaveEntryArgs) => {
+      const { data: id, error } = await supabase.rpc('save_car_service', {
+        p_id: (a.id ?? null) as unknown as string,
+        p_car_id: a.car.id,
+        p_entry: a.entry as Json,
+        p_lines: a.lines as Json,
+        p_paid_by: (a.paidBy ?? null) as unknown as string,
+        p_tyres: (a.tyres ?? null) as unknown as Json,
+      });
+      if (error) throw error;
+      const failed: string[] = [];
+      for (const s of a.stock) {
+        try {
+          const movementId = await post.mutateAsync({
+            itemId: s.item.id,
+            build: (fresh) => buildUseOnCar({ stock: stockOf(fresh), qty: s.qtyMilli, carId: a.car.id, occurredOn: String(a.entry.performed_on ?? todayIso()) }),
+          });
+          const { error: lineError } = await supabase.rpc('add_service_stock_line', {
+            p_service_id: id,
+            p_movement_id: movementId,
+            p_name: s.name,
+            p_detail: (s.detail ?? null) as unknown as string,
+          });
+          if (lineError) throw lineError;
+        } catch (e) {
+          failed.push(`${s.name}: ${(e as Error).message}`);
+        }
+      }
+      if (failed.length) throw new Error(`Saved, but not the parts from stock — ${failed.join('; ')}`);
+      return id;
+    },
+    onSettled: (_d, _e, a) => invalidate(a.car.id),
+  });
+}
+
+/** Takes a part from stock out of its entry (it stays used on the car, outside an entry). */
+export function useRemoveStockLine() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: async ({ carId, line }: { carId: string; line: EntryLine }) => {
+      const { data, error } = await supabase.from('car_service_lines').delete().eq('id', line.id).select('id');
+      if (error) throw error;
+      if (!data.length) throw new Error('This car is settled; its entries can’t be changed anymore.');
+      if (line.stock_movement_id) {
+        const { error: fileError } = await supabase.rpc('set_movement_service', { p_movement_id: line.stock_movement_id, p_service_id: null as unknown as string });
+        if (fileError) throw fileError;
+      }
+      return carId;
+    },
+    onSuccess: (_d, { carId }) => invalidate(carId),
+  });
+}
 
 export function useCarParts(carId: string | undefined) {
   return useQuery({
@@ -61,17 +180,21 @@ export function useCarParts(carId: string | undefined) {
 }
 export type CarPart = NonNullable<ReturnType<typeof useCarParts>['data']>[number];
 
-/** Garages typed on services before (type-ahead for "Another garage"). */
-export function useGarages() {
-  return useQuery({
+/** Garages, stations or insurers typed on earlier entries of a kind (type-ahead). */
+export function useGarages(kind?: string) {
+  const all = useQuery({
     queryKey: ['car-service-garages'],
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from('car_services').select('garage').not('garage', 'is', null);
+      const { data, error } = await supabase.from('car_services').select('garage, kind').not('garage', 'is', null);
       if (error) throw error;
-      return [...new Set(data.map((r) => r.garage).filter((g): g is string => Boolean(g)))].sort((a, b) => a.localeCompare(b));
+      return data;
     },
   });
+  return useMemo(() => {
+    const rows = (all.data ?? []).filter((r) => !kind || r.kind === kind);
+    return [...new Set(rows.map((r) => r.garage).filter((g): g is string => Boolean(g)))].sort((a, b) => a.localeCompare(b));
+  }, [all.data, kind]);
 }
 
 /**
@@ -88,23 +211,25 @@ export function useServiceMoney(car: { id: string; owner_kind: string }) {
     stock: (stock.data ?? []).filter((r) => r.service_id === serviceId),
     parts: (parts.data ?? []).filter((p) => p.service_id === serviceId),
   });
-  const total = (s: { id: string; labor_cents: number | null }) => {
+  const total = (s: { id: string; labor_cents: number | null; lines: EntryLine[] }) => {
     const filed = of(s.id);
-    return serviceTotal({
-      labor: s.labor_cents,
-      parts: filed.parts.map((p) => p.price_cents),
-      costs: filed.costs.map((r) => r.amount_cents),
-      stock: filed.stock.map((r) => -r.value_delta_cents),
-    });
+    return (
+      (s.labor_cents ?? 0) +
+      entryTotal({
+        workshop: car.owner_kind === 'workshop',
+        lines: s.lines,
+        costs: filed.costs.map((r) => r.amount_cents),
+        stock: filed.stock.map((r) => -r.value_delta_cents),
+        parts: filed.parts.map((p) => p.price_cents),
+      })
+    );
   };
   return { ready, of, total, money: money.data ?? [], stock: stock.data ?? [], parts: parts.data ?? [] };
 }
 
-/** "Small service: oil and filters" — what a service was. */
-export function serviceTitle(s: Pick<CarService, 'description' | 'type'>): string {
-  const what = s.description?.trim().split('\n')[0];
-  if (s.type && what) return `${s.type.name}: ${what}`;
-  return s.type?.name ?? what ?? 'Service';
+/** "Small service: oil and filters", "Inspection · passed" — what an entry was. */
+export function serviceTitle(s: Pick<CarService, 'kind' | 'description' | 'type' | 'result' | 'cover' | 'system' | 'problem' | 'lines'>): string {
+  return entryTitleOf(s);
 }
 
 function useInvalidate() {
@@ -115,7 +240,13 @@ function useInvalidate() {
       queryClient.invalidateQueries({ queryKey: serviceKeys.parts(carId) }),
       queryClient.invalidateQueries({ queryKey: carKeys.money(carId) }),
       queryClient.invalidateQueries({ queryKey: carKeys.stock(carId) }),
+      queryClient.invalidateQueries({ queryKey: carKeys.all }),
       queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
+      queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+      queryClient.invalidateQueries({ queryKey: ['items'] }),
+      queryClient.invalidateQueries({ queryKey: ['entry-prices'] }),
+      queryClient.invalidateQueries({ queryKey: ['car-service-garages'] }),
+      queryClient.invalidateQueries({ queryKey: ['due-entries'] }),
     ]);
 }
 

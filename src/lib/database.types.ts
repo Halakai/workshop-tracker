@@ -7,6 +7,11 @@ export type Json =
   | Json[];
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.18";
+  };
   public: {
     Tables: {
       access_keys: {
@@ -773,52 +778,172 @@ export type Database = {
           },
         ];
       };
-      car_services: {
+      car_service_lines: {
         Row: {
-          car_id: string;
           created_at: string;
           created_by: string | null;
-          description: string | null;
-          garage: string | null;
+          detail: string | null;
           id: string;
-          labor_cents: number | null;
-          mileage_km: number | null;
-          notes: string | null;
-          performed_on: string;
-          service_type_id: string | null;
+          kind: string;
+          name: string;
+          price_cents: number | null;
+          qty: number | null;
+          service_id: string;
+          sort_order: number;
+          source: string | null;
+          stock_movement_id: string | null;
+          unit: string | null;
           updated_at: string;
           updated_by: string | null;
         };
         ComputedFields: never;
         Insert: {
-          car_id: string;
           created_at?: string;
           created_by?: string | null;
-          description?: string | null;
-          garage?: string | null;
+          detail?: string | null;
           id?: string;
-          labor_cents?: number | null;
-          mileage_km?: number | null;
-          notes?: string | null;
-          performed_on?: string;
-          service_type_id?: string | null;
+          kind: string;
+          name: string;
+          price_cents?: number | null;
+          qty?: number | null;
+          service_id: string;
+          sort_order?: number;
+          source?: string | null;
+          stock_movement_id?: string | null;
+          unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
         Update: {
-          car_id?: string;
           created_at?: string;
           created_by?: string | null;
+          detail?: string | null;
+          id?: string;
+          kind?: string;
+          name?: string;
+          price_cents?: number | null;
+          qty?: number | null;
+          service_id?: string;
+          sort_order?: number;
+          source?: string | null;
+          stock_movement_id?: string | null;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "car_service_lines_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_service_lines_service_id_fkey";
+            columns: ["service_id"];
+            isOneToOne: false;
+            referencedRelation: "car_services";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_service_lines_stock_movement_id_fkey";
+            columns: ["stock_movement_id"];
+            isOneToOne: true;
+            referencedRelation: "stock_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_service_lines_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      car_services: {
+        Row: {
+          car_id: string;
+          cover: string | null;
+          created_at: string;
+          created_by: string | null;
+          defects: string | null;
+          description: string | null;
+          garage: string | null;
+          id: string;
+          kind: string;
+          labor_cents: number | null;
+          mileage_km: number | null;
+          next_due_km: number | null;
+          next_due_on: string | null;
+          notes: string | null;
+          paid_by: string | null;
+          performed_on: string;
+          policy_number: string | null;
+          problem: string | null;
+          result: string | null;
+          service_type_id: string | null;
+          system: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          valid_from: string | null;
+          valid_until: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          car_id: string;
+          cover?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          defects?: string | null;
           description?: string | null;
           garage?: string | null;
           id?: string;
+          kind?: string;
           labor_cents?: number | null;
           mileage_km?: number | null;
+          next_due_km?: number | null;
+          next_due_on?: string | null;
           notes?: string | null;
+          paid_by?: string | null;
           performed_on?: string;
+          policy_number?: string | null;
+          problem?: string | null;
+          result?: string | null;
           service_type_id?: string | null;
+          system?: string | null;
           updated_at?: string;
           updated_by?: string | null;
+          valid_from?: string | null;
+          valid_until?: string | null;
+        };
+        Update: {
+          car_id?: string;
+          cover?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          defects?: string | null;
+          description?: string | null;
+          garage?: string | null;
+          id?: string;
+          kind?: string;
+          labor_cents?: number | null;
+          mileage_km?: number | null;
+          next_due_km?: number | null;
+          next_due_on?: string | null;
+          notes?: string | null;
+          paid_by?: string | null;
+          performed_on?: string;
+          policy_number?: string | null;
+          problem?: string | null;
+          result?: string | null;
+          service_type_id?: string | null;
+          system?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          valid_from?: string | null;
+          valid_until?: string | null;
         };
         Relationships: [
           {
@@ -840,6 +965,13 @@ export type Database = {
             columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_services_paid_by_fkey";
+            columns: ["paid_by"];
+            isOneToOne: false;
+            referencedRelation: "accounts";
             referencedColumns: ["id"];
           },
           {
@@ -902,6 +1034,7 @@ export type Database = {
       cars: {
         Row: {
           asking_price_cents: number | null;
+          bought_for_cents: number | null;
           buyer_id: string | null;
           colour: string | null;
           created_at: string;
@@ -932,11 +1065,14 @@ export type Database = {
           updated_at: string;
           updated_by: string | null;
           vin: string | null;
+          worth_cents: number | null;
+          worth_on: string | null;
           year: number | null;
         };
         ComputedFields: never;
         Insert: {
           asking_price_cents?: number | null;
+          bought_for_cents?: number | null;
           buyer_id?: string | null;
           colour?: string | null;
           created_at?: string;
@@ -967,10 +1103,13 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           vin?: string | null;
+          worth_cents?: number | null;
+          worth_on?: string | null;
           year?: number | null;
         };
         Update: {
           asking_price_cents?: number | null;
+          bought_for_cents?: number | null;
           buyer_id?: string | null;
           colour?: string | null;
           created_at?: string;
@@ -1001,6 +1140,8 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           vin?: string | null;
+          worth_cents?: number | null;
+          worth_on?: string | null;
           year?: number | null;
         };
         Relationships: [
@@ -1332,6 +1473,9 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           description: string;
+          done_at: string | null;
+          done_by: string | null;
+          hourly_rate_cents: number | null;
           id: string;
           job_id: string;
           kind: string;
@@ -1343,12 +1487,18 @@ export type Database = {
           unit: string | null;
           updated_at: string;
           updated_by: string | null;
+          work_kind: string | null;
+          work_line_id: string | null;
+          work_type_id: string | null;
         };
         ComputedFields: never;
         Insert: {
           created_at?: string;
           created_by?: string | null;
           description: string;
+          done_at?: string | null;
+          done_by?: string | null;
+          hourly_rate_cents?: number | null;
           id?: string;
           job_id: string;
           kind: string;
@@ -1360,11 +1510,17 @@ export type Database = {
           unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
+          work_kind?: string | null;
+          work_line_id?: string | null;
+          work_type_id?: string | null;
         };
         Update: {
           created_at?: string;
           created_by?: string | null;
           description?: string;
+          done_at?: string | null;
+          done_by?: string | null;
+          hourly_rate_cents?: number | null;
           id?: string;
           job_id?: string;
           kind?: string;
@@ -1376,11 +1532,21 @@ export type Database = {
           unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
+          work_kind?: string | null;
+          work_line_id?: string | null;
+          work_type_id?: string | null;
         };
         Relationships: [
           {
             foreignKeyName: "job_lines_created_by_fkey";
             columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_lines_done_by_fkey";
+            columns: ["done_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
@@ -1418,6 +1584,20 @@ export type Database = {
             columns: ["updated_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_lines_work_line_id_fkey";
+            columns: ["work_line_id"];
+            isOneToOne: false;
+            referencedRelation: "job_lines";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_lines_work_type_id_fkey";
+            columns: ["work_type_id"];
+            isOneToOne: false;
+            referencedRelation: "work_types";
             referencedColumns: ["id"];
           },
         ];
@@ -1732,6 +1912,55 @@ export type Database = {
           },
         ];
       };
+      service_items: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          name: string;
+          sort_order: number;
+          unit: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          name: string;
+          sort_order?: number;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          name?: string;
+          sort_order?: number;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "service_items_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "service_items_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       service_types: {
         Row: {
           created_at: string;
@@ -1784,6 +2013,7 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           email: string | null;
+          hourly_rate_cents: number | null;
           iban: string | null;
           id: boolean;
           invoice_footer: string | null;
@@ -1802,6 +2032,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           email?: string | null;
+          hourly_rate_cents?: number | null;
           iban?: string | null;
           id?: boolean;
           invoice_footer?: string | null;
@@ -1819,6 +2050,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           email?: string | null;
+          hourly_rate_cents?: number | null;
           iban?: string | null;
           id?: boolean;
           invoice_footer?: string | null;
@@ -2294,6 +2526,7 @@ export type Database = {
           id: string;
           job_id: string | null;
           kind: Database["public"]["Enums"]["txn_kind"];
+          made_by_service_id: string | null;
           occurred_on: string;
           service_id: string | null;
           settlement_id: string | null;
@@ -2316,6 +2549,7 @@ export type Database = {
           id?: string;
           job_id?: string | null;
           kind: Database["public"]["Enums"]["txn_kind"];
+          made_by_service_id?: string | null;
           occurred_on?: string;
           service_id?: string | null;
           settlement_id?: string | null;
@@ -2337,6 +2571,7 @@ export type Database = {
           id?: string;
           job_id?: string | null;
           kind?: Database["public"]["Enums"]["txn_kind"];
+          made_by_service_id?: string | null;
           occurred_on?: string;
           service_id?: string | null;
           settlement_id?: string | null;
@@ -2392,6 +2627,13 @@ export type Database = {
             columns: ["job_id"];
             isOneToOne: false;
             referencedRelation: "jobs";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "transactions_made_by_service_id_fkey";
+            columns: ["made_by_service_id"];
+            isOneToOne: false;
+            referencedRelation: "car_services";
             referencedColumns: ["id"];
           },
           {
@@ -2939,6 +3181,52 @@ export type Database = {
           },
         ];
       };
+      work_types: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          kind: string | null;
+          name: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          kind?: string | null;
+          name: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          kind?: string | null;
+          name?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "work_types_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "work_types_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       car_summaries: {
@@ -3006,6 +3294,15 @@ export type Database = {
           p_qty_delta: number;
           p_sale_price_cents: number;
           p_value_delta_cents: number;
+        };
+        Returns: string;
+      };
+      add_service_stock_line: {
+        Args: {
+          p_detail?: string;
+          p_movement_id: string;
+          p_name: string;
+          p_service_id: string;
         };
         Returns: string;
       };
@@ -3102,6 +3399,21 @@ export type Database = {
         Args: { p_id: string; p_name: string };
         Returns: undefined;
       };
+      rename_work_type: {
+        Args: { p_id: string; p_name: string };
+        Returns: undefined;
+      };
+      save_car_service: {
+        Args: {
+          p_car_id: string;
+          p_entry: Json;
+          p_id: string;
+          p_lines?: Json;
+          p_paid_by?: string;
+          p_tyres?: Json;
+        };
+        Returns: string;
+      };
       save_job_bought_line: {
         Args: {
           p_cost_cents: number;
@@ -3140,6 +3452,10 @@ export type Database = {
       };
       set_cover_photo: {
         Args: { p_attachment_id: string; p_cover?: boolean };
+        Returns: undefined;
+      };
+      set_job_line_done: {
+        Args: { p_done: boolean; p_line_id: string };
         Returns: undefined;
       };
       set_job_shares: {

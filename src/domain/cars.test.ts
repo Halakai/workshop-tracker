@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canBePrivate, carTab, carTitle, carTotals, hasWorkshopMoney, isClosed, nextCarRef, ownerLabel, ownerOptions, ownerText, resolveOwner } from './cars';
+import { canBePrivate, carTab, carTitle, carTotals, hasWorkshopMoney, isClosed, keepsValue, nextCarRef, ownerLabel, ownerOptions, ownerText, resolveOwner } from './cars';
 
 const money = { purchase: 100000, stock: 5000, parts: 20000, otherCosts: 7500, sale: 0 };
 
@@ -70,6 +70,13 @@ describe('car owners', () => {
     expect(carTab({ owner_kind: 'workshop', for_sale: false })).toBe('ours');
     expect(carTab({ owner_kind: 'member', for_sale: false })).toBe('ours');
     expect(carTab({ owner_kind: 'customer', for_sale: false })).toBe('customers');
+  });
+
+  it('only the vehicles in Ours keep a price paid outside the app and a value', () => {
+    expect(keepsValue({ owner_kind: 'workshop', for_sale: false })).toBe(true);
+    expect(keepsValue({ owner_kind: 'member', for_sale: false })).toBe(true);
+    expect(keepsValue({ owner_kind: 'workshop', for_sale: true })).toBe(false);
+    expect(keepsValue({ owner_kind: 'customer', for_sale: false })).toBe(false);
   });
 
   it('reads what was typed as the owner', () => {

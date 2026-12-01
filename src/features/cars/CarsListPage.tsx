@@ -12,6 +12,7 @@ import { compact, fold } from '@/domain/search';
 import { cn } from '@/lib/utils';
 import { jobDate, useJobsByCar } from '@/features/jobs/api';
 import { useCars, type Car } from './api';
+import { useCarDue } from './due';
 import { CarCard, type LastJob } from './CarCard';
 import { useOwnerPeople } from './owners';
 
@@ -165,10 +166,21 @@ function Ours({ cars }: { cars: Car[] }) {
   const visible = cars
     .filter((c) => filter === 'all' || (filter === 'workshop' ? c.owner_kind === 'workshop' : c.owner_member_id === filter))
     .sort((a, b) => a.make.localeCompare(b.make) || a.model.localeCompare(b.model));
+  const valued = visible.filter((c) => c.worth_cents != null);
+  const worth = valued.reduce((s, c) => s + (c.worth_cents ?? 0), 0);
 
   return (
     <>
-      <p className="text-sm text-muted-foreground">The workshop’s own vehicles and our private cars.</p>
+      <p className="text-sm text-muted-foreground">
+        {valued.length > 0 ? (
+          <>
+            {visible.length} vehicle{visible.length === 1 ? '' : 's'} · worth <span className="font-semibold text-foreground">{formatMoney(worth)}</span>
+            {valued.length < visible.length && ` (${valued.length} with a value)`}
+          </>
+        ) : (
+          'The workshop’s own vehicles and our private cars.'
+        )}
+      </p>
       {filters.length > 2 && <Chips filters={filters} value={filter} onChange={setFilter} />}
       <CarList
         cars={visible}
@@ -251,12 +263,13 @@ function CarList({
   lastJobs?: Map<string, LastJob>;
   empty: ReactNode;
 }) {
+  const due = useCarDue();
   if (cars.length === 0) return <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">{empty}</div>;
   return (
     <ul className="flex flex-col gap-2">
       {cars.map((car) => (
         <li key={car.id}>
-          <CarCard car={car} people={people} lastJob={lastJobs?.get(car.id)} />
+          <CarCard car={car} people={people} lastJob={lastJobs?.get(car.id)} due={due.get(car.id)} />
         </li>
       ))}
     </ul>

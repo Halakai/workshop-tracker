@@ -19,12 +19,15 @@ export function buildInvoiceData({
   lines: JobLine[];
   settings: Settings;
 }): InvoiceData {
-  const rows = lines.map((l) => {
+  // the work first, then parts and the rest, as the job page shows them
+  const ordered = [...lines.filter((l) => l.kind === 'work'), ...lines.filter((l) => l.kind !== 'work')];
+  const rows = ordered.map((l) => {
     const qty = toMilli(l.qty);
+    const hourly = l.kind === 'work' && l.hourly_rate_cents != null;
     return {
       description: l.description,
-      qty: formatQuantity(qty, l.kind === 'stock' ? (l.unit ?? undefined) : undefined),
-      unitPrice: formatMoney(unitPrice(l.sale_price_cents, qty)),
+      qty: formatQuantity(qty, l.kind === 'stock' || hourly ? (l.unit ?? undefined) : undefined),
+      unitPrice: formatMoney(hourly ? l.hourly_rate_cents! : unitPrice(l.sale_price_cents, qty)),
       amount: formatMoney(l.sale_price_cents),
     };
   });

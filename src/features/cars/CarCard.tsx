@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { CalendarClock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { carStatusLabel, carTitle, hasWorkshopMoney, type CarStatus, type OwnerPeople } from '@/domain/cars';
 import { formatMoney } from '@/domain/money';
@@ -9,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { CarLogo } from '@/components/CarLogo';
 import type { Car } from './api';
 import { OwnerBadge } from './owners';
+import { dueSummary, type CarDue } from './due';
 
 const STATUS_STYLES: Record<CarStatus, string> = {
   bought: 'bg-secondary text-secondary-foreground',
@@ -25,6 +27,15 @@ export function CarStatusBadge({ status, forSale = true }: { status: CarStatus; 
   return <Badge className={cn('border-transparent', STATUS_STYLES[status])}>{label}</Badge>;
 }
 
+function Worth({ cents }: { cents: number }) {
+  return (
+    <div className="shrink-0 text-right">
+      <p className="text-xs text-muted-foreground">Worth</p>
+      <p className="font-semibold tabular-nums">{formatMoney(cents)}</p>
+    </div>
+  );
+}
+
 /** The latest job done on a car, for cards. */
 export interface LastJob {
   ref: string;
@@ -32,11 +43,19 @@ export interface LastJob {
   count: number;
 }
 
-export function CarCard({ car, people, lastJob }: { car: Car; people?: Pick<OwnerPeople, 'members' | 'meId'>; lastJob?: LastJob }) {
+export function CarCard({ car, people, lastJob, due }: { car: Car; people?: Pick<OwnerPeople, 'members' | 'meId'>; lastJob?: LastJob; due?: CarDue }) {
   const { totals } = car;
   const workshop = hasWorkshopMoney(car);
+  // what's due, when it's soon or overdue
+  const urgent = due && due.state !== 'later' ? due : null;
   return (
     <Link to={`/cars/${car.id}`} className="flex flex-col gap-2 rounded-xl border bg-card p-4 active:bg-muted">
+      {urgent && (
+        <p className={cn('-mt-1 flex items-center gap-1.5 text-xs font-medium', urgent.state === 'overdue' ? 'text-destructive' : 'text-warning')}>
+          <CalendarClock className="size-3.5 shrink-0" />
+          <span className="truncate">{dueSummary(urgent)}</span>
+        </p>
+      )}
       <div className="flex items-start gap-3">
         <CarLogo make={car.make} />
         <div className="min-w-0 flex-1">
@@ -57,7 +76,7 @@ export function CarCard({ car, people, lastJob }: { car: Car; people?: Pick<Owne
             <p className="text-xs text-muted-foreground">Invested</p>
             <p className="font-semibold tabular-nums">{formatMoney(totals.invested)}</p>
           </div>
-          {totals.profit !== null && (
+          {totals.profit !== null ? (
             <div className="text-right">
               <p className="text-xs text-muted-foreground">{totals.profit >= 0 ? 'Profit' : 'Loss'}</p>
               <p className={cn('font-semibold tabular-nums', totals.profit >= 0 ? 'text-success' : 'text-destructive')}>
@@ -65,16 +84,21 @@ export function CarCard({ car, people, lastJob }: { car: Car; people?: Pick<Owne
                 {totals.marginBp !== null && <span className="ml-1 text-xs font-normal">({formatPercentBp(totals.marginBp)})</span>}
               </p>
             </div>
+          ) : (
+            car.worth_cents != null && <Worth cents={car.worth_cents} />
           )}
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          {lastJob
-            ? `Last job ${formatDate(lastJob.date)} · ${lastJob.ref}${lastJob.count > 1 ? ` · ${lastJob.count} jobs` : ''}`
-            : car.owner_kind === 'customer'
-              ? 'No jobs yet'
-              : [car.fuel, car.mileage_km != null && `${formatInteger(car.mileage_km)} km`].filter(Boolean).join(' · ') || '—'}
-        </p>
+        <div className="flex items-end justify-between gap-2">
+          <p className="min-w-0 text-sm text-muted-foreground">
+            {lastJob
+              ? `Last job ${formatDate(lastJob.date)} · ${lastJob.ref}${lastJob.count > 1 ? ` · ${lastJob.count} jobs` : ''}`
+              : car.owner_kind === 'customer'
+                ? 'No jobs yet'
+                : [car.fuel, car.mileage_km != null && `${formatInteger(car.mileage_km)} km`].filter(Boolean).join(' · ') || '—'}
+          </p>
+          {car.worth_cents != null && <Worth cents={car.worth_cents} />}
+        </div>
       )}
     </Link>
   );
