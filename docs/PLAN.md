@@ -768,3 +768,16 @@ to the owner as today. On customers' cars everything is a record.
 | **R7-4** | Due next, Due page and Home tile |
 
 Each step is shown in `demo.html` before it goes live.
+
+### R7-1 + R7-2 as built (01.12.2026, branch `r7-work-and-entries`)
+
+- **Database:** `20261201090000_vehicle_value.sql` (`bought_for_cents`, `worth_cents`, `worth_on`; a purchase paid
+  through the app clears the outside price), `20261201100000_job_work.sql` (`work_types`, work lines, ticks,
+  `set_job_line_done()`, `rename_work_type()`, status triggers, `settings.hourly_rate_cents`, the key view's ticks;
+  every labor price became a work line named after the job, done and paid jobs fully ticked). Tests `m19`, `m20`.
+- **App:** "Not through the app" in Who paid (own vehicles), Worth on car pages, cards and the Ours tab; the job
+  page shows Work and parts with ticks, parts under their work ("Part for this"), progress, Title / Mileage / Notes
+  as tap-to-edit rows, the manual card below the work; new jobs take their work right away; Lists → Work;
+  Settings → Hourly rate. `labor_price_cents` stays (0 on every job) so old app copies keep working.
+- **Demo:** `demo.html` now keeps changes in memory until reload (`src/demo/rpc.ts`: inserts, updates, the
+  triggers' rules, job totals and the job functions).
