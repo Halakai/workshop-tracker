@@ -1413,6 +1413,13 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "job_lines_done_by_fkey";
+            columns: ["done_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "job_lines_job_id_fkey";
             columns: ["job_id"];
             isOneToOne: false;
@@ -1445,6 +1452,20 @@ export type Database = {
             columns: ["updated_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_lines_work_line_id_fkey";
+            columns: ["work_line_id"];
+            isOneToOne: false;
+            referencedRelation: "job_lines";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_lines_work_type_id_fkey";
+            columns: ["work_type_id"];
+            isOneToOne: false;
+            referencedRelation: "work_types";
             referencedColumns: ["id"];
           },
         ];
