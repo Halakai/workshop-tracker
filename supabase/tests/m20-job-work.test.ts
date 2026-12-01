@@ -109,6 +109,15 @@ describe('work lines', () => {
     expect((await asAdmin.rpc('rename_work_type', { p_id: a.work_type_id!, p_name: target!.name.toLowerCase() })).error).toBeNull();
     expect((await lineOf(a.id)).work_type_id).toBe(b.work_type_id);
     expect((await service.from('work_types').select('id').eq('id', a.work_type_id!)).data).toEqual([]);
+    // changing a merged line's price keeps it with the work it was merged into
+    await asMember.from('job_lines').update({ sale_price_cents: 3200 }).eq('id', a.id);
+    expect((await lineOf(a.id)).work_type_id).toBe(b.work_type_id);
+
+    // deleting from the list sticks: the lines keep their text and price
+    expect((await asMember.from('work_types').delete().eq('id', b.work_type_id!).select()).data).toEqual([]);
+    expect((await asAdmin.from('work_types').delete().eq('id', b.work_type_id!)).error).toBeNull();
+    expect((await service.from('work_types').select('id').eq('id', b.work_type_id!)).data).toEqual([]);
+    expect(await lineOf(b.id)).toMatchObject({ work_type_id: null, sale_price_cents: 3500 });
   });
 });
 

@@ -92,12 +92,18 @@ declare
   v_type uuid;
 begin
   if new.kind = 'work' then
-    -- remembered by name; the kind used last time is the work's kind
+    -- remembered by name (when added or renamed; a merge on the list moves lines on its own); the kind used last
+    -- time is the work's kind
     new.description := btrim(new.description);
-    insert into public.work_types (name, kind) values (left(new.description, 200), new.work_kind)
-    on conflict (lower(name)) do update set kind = coalesce(excluded.kind, public.work_types.kind)
-    returning id into v_type;
-    new.work_type_id := v_type;
+    -- (not when a deleted entry sets work_type_id to null: deleting it from the list must stick)
+    if tg_op = 'INSERT' or new.description is distinct from old.description then
+      insert into public.work_types (name, kind) values (left(new.description, 200), new.work_kind)
+      on conflict (lower(name)) do update set kind = coalesce(excluded.kind, public.work_types.kind)
+      returning id into v_type;
+      new.work_type_id := v_type;
+    elsif new.work_kind is distinct from old.work_kind and new.work_kind is not null then
+      update public.work_types set kind = new.work_kind where id = new.work_type_id;
+    end if;
     if new.hourly_rate_cents is not null then
       new.unit := 'h';
       new.sale_price_cents := round(new.qty * new.hourly_rate_cents)::bigint;

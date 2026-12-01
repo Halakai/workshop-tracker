@@ -87,10 +87,15 @@ const RULES: Record<string, (row: Row, before: Row | null) => void> = {
     if (row.kind === 'work') {
       const name = String(row.description).trim();
       row.description = name;
-      let type = table('work_types').find((t) => String(t.name).toLowerCase() === name.toLowerCase());
-      if (!type) type = demoInsert('work_types', { name, kind: row.work_kind ?? null });
-      else if (row.work_kind) type.kind = row.work_kind;
-      row.work_type_id = type.id;
+      if (!before || before.description !== name) {
+        let type = table('work_types').find((t) => String(t.name).toLowerCase() === name.toLowerCase());
+        if (!type) type = demoInsert('work_types', { name, kind: row.work_kind ?? null });
+        else if (row.work_kind) type.kind = row.work_kind;
+        row.work_type_id = type.id;
+      } else if (row.work_kind && row.work_kind !== before.work_kind) {
+        const type = byId('work_types', row.work_type_id);
+        if (type) type.kind = row.work_kind;
+      }
       if (row.hourly_rate_cents != null) {
         row.unit = 'h';
         row.sale_price_cents = Math.round(Number(row.qty) * Number(row.hourly_rate_cents));
