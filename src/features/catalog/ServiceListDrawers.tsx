@@ -225,7 +225,7 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
   const setField = (index: number, change: Partial<FieldDraft>) => setFields((rows) => rows.map((r, i) => (i === index ? { ...r, ...change } : r)));
 
   const save = useMutation({
-    mutationFn: async (values: { name: string; unit: string | null; only_fuel: string | null; interval_km: number | null; interval_months: number | null; fields: Json }) => {
+    mutationFn: async (values: { name: string; unit: string | null; only_fuel: string | null; interval_km: number | null; interval_months: number | null; fields: Json[] }) => {
       if (!item) {
         const { error } = await supabase.from('service_items').insert({ ...values, sort_order: 200 });
         if (error) throw error;
@@ -286,7 +286,7 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
         only_fuel: onlyFuel === 'any' ? null : onlyFuel,
         interval_km: km ? Number(km) : null,
         interval_months: months ? Number(months) : null,
-        fields: out as unknown as Json,
+        fields: out as unknown as Json[],
       });
       toast.success(item ? 'Saved' : `${name.trim()} added to the checklist`);
       onDone();

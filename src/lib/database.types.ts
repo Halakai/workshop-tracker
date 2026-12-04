@@ -783,7 +783,7 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           detail: string | null;
-          details: Json;
+          details: NonNullable<Json>;
           id: string;
           kind: string;
           name: string;
@@ -804,7 +804,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           detail?: string | null;
-          details?: Json;
+          details?: NonNullable<Json>;
           id?: string;
           kind: string;
           name: string;
@@ -824,7 +824,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           detail?: string | null;
-          details?: Json;
+          details?: NonNullable<Json>;
           id?: string;
           kind?: string;
           name?: string;
@@ -1925,7 +1925,7 @@ export type Database = {
         Row: {
           created_at: string;
           created_by: string | null;
-          fields: Json;
+          fields: NonNullable<Json>;
           id: string;
           interval_km: number | null;
           interval_months: number | null;
@@ -1940,7 +1940,7 @@ export type Database = {
         Insert: {
           created_at?: string;
           created_by?: string | null;
-          fields?: Json;
+          fields?: NonNullable<Json>;
           id?: string;
           interval_km?: number | null;
           interval_months?: number | null;
@@ -1954,7 +1954,7 @@ export type Database = {
         Update: {
           created_at?: string;
           created_by?: string | null;
-          fields?: Json;
+          fields?: NonNullable<Json>;
           id?: string;
           interval_km?: number | null;
           interval_months?: number | null;
