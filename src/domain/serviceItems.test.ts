@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { carTakes, cleanDetails, detailSummary, engineOf, fieldKey, fitsEngine, parseDetails, parseFields, templateItems, type ItemField } from './serviceItems';
+
+const oil: ItemField[] = [
+  { key: 'viscosity', label: 'Viscosity', type: 'text', options: ['5W-30', '5W-40'] },
+  { key: 'norm', label: 'Norm', type: 'text' },
+  { key: 'brand', label: 'Brand', type: 'text' },
+];
+const pads: ItemField[] = [
+  { key: 'brand', label: 'Brand', type: 'text' },
+  { key: 'part_no', label: 'Part no.', type: 'text' },
+  { key: 'before_mm', label: 'Left before', type: 'number', unit: 'mm', short: 'before' },
+];
+
+describe('fields of a checklist item', () => {
+  it('reads what was saved and leaves out what is broken', () => {
+    expect(
+      parseFields([
+        { key: 'viscosity', label: 'Viscosity', type: 'text', options: ['5W-30', ' ', 3] },
+        { key: 'viscosity', label: 'Again', type: 'text' },
+        { key: 'spec', label: 'Spec', type: 'choice', options: [] },
+        { label: 'No key' },
+        { key: 'mm', label: 'Thickness', type: 'number', unit: 'mm' },
+        'nonsense',
+      ]),
+    ).toEqual([
+      { key: 'viscosity', label: 'Viscosity', type: 'text', options: ['5W-30'] },
+      { key: 'mm', label: 'Thickness', type: 'number', unit: 'mm' },
+    ]);
+    expect(parseFields(null)).toEqual([]);
+    expect(parseDetails({ a: ' x ', b: '', c: 4, d: null })).toEqual({ a: 'x', c: '4' });
+  });
+
+  it('checks numbers and leaves out empty values', () => {
+    expect(cleanDetails(pads, { brand: ' TRW ', part_no: '', before_mm: '4,5' })).toEqual({ details: { brand: 'TRW', before_mm: '4.5' } });
+    expect(cleanDetails(pads, { before_mm: 'thin' })).toEqual({ error: 'Left before: a number' });
+  });
+
+  it('sums the details up for the history', () => {
+    expect(detailSummary(oil, { viscosity: '5W-30', norm: 'VW 507.00', brand: 'Castrol' })).toBe('5W-30 · VW 507.00 · Castrol');
+    expect(detailSummary(pads, { brand: 'TRW', before_mm: '4' })).toBe('TRW · before 4 mm');
+    expect(detailSummary([{ key: 'ah', label: 'Capacity', type: 'number', unit: 'Ah' }], { ah: '74' })).toBe('74 Ah');
+    // a field taken off the item since still shows
+    expect(detailSummary(oil, { brand: 'Motul', old: 'synthetic' })).toBe('Motul · synthetic');
+    expect(detailSummary(oil, {})).toBeNull();
+  });
+
+  it('makes a key for a new field', () => {
+    expect(fieldKey('Part no.', [])).toBe('part_no');
+    expect(fieldKey('Part no.', ['part_no'])).toBe('part_no_2');
+    expect(fieldKey('Debljina (mm)', [])).toBe('debljina_mm');
+    expect(fieldKey('!!!', [])).toBe('field');
+  });
+});
+
+describe('templates', () => {
+  const checklist = [
+    { id: 'oil', name: 'Engine oil', only_fuel: null },
+    { id: 'filter', name: 'Oil filter', only_fuel: null },
+    { id: 'spark', name: 'Spark plugs', only_fuel: 'petrol' },
+    { id: 'glow', name: 'Glow plugs', only_fuel: 'diesel' },
+  ];
+
+  it('ticks a kind’s items in the checklist’s order, leaving out the other engine’s', () => {
+    expect(templateItems(['spark', 'oil', 'glow'], checklist, 'Diesel').map((i) => i.id)).toEqual(['oil', 'glow']);
+    expect(templateItems(['spark', 'oil', 'glow'], checklist, 'Benzin').map((i) => i.id)).toEqual(['oil', 'spark']);
+    // unknown fuel: all of them, untick what doesn't fit
+    expect(templateItems(['spark', 'oil', 'glow'], checklist, null).map((i) => i.id)).toEqual(['oil', 'spark', 'glow']);
+  });
+
+  it('knows petrol from diesel', () => {
+    expect(engineOf('Dizel')).toBe('diesel');
+    expect(engineOf('Petrol + LPG')).toBe('petrol');
+    expect(engineOf('Electric')).toBeNull();
+    expect(fitsEngine('petrol', 'Electric')).toBe(true);
+    expect(fitsEngine(null, 'Diesel')).toBe(true);
+  });
+});
+
+describe('what a car takes', () => {
+  const fieldsOf = (name: string) => (name.toLowerCase() === 'engine oil' ? oil : []);
+  const line = (name: string, values: Partial<Parameters<typeof carTakes>[0][number]['lines'][number]> = {}) => ({
+    kind: 'item',
+    name,
+    detail: null,
+    details: {},
+    qty: null,
+    unit: null,
+    ...values,
+  });
+
+  it('takes the newest line of each item that says something', () => {
+    const takes = carTakes(
+      [
+        {
+          performed_on: '2026-11-01',
+          created_at: '2026-11-01T10:00:00Z',
+          mileage_km: 250000,
+          lines: [line('Engine oil', { details: { viscosity: '5W-30', norm: 'VW 507.00' }, qty: 4.3, unit: 'L' }), line('Oil filter'), line('Work', { kind: 'work' })],
+        },
+        {
+          performed_on: '2025-11-01',
+          created_at: '2025-11-01T10:00:00Z',
+          mileage_km: 235000,
+          lines: [line('engine oil', { detail: '5W-40' }), line('Oil filter', { detail: 'MANN HU 7008 z' }), line('Air filter', { detail: 'C 30 005' })],
+        },
+      ],
+      fieldsOf,
+      ['Engine oil', 'Oil filter', 'Air filter'],
+    );
+    expect(takes).toEqual([
+      { name: 'Engine oil', details: { viscosity: '5W-30', norm: 'VW 507.00' }, summary: '5W-30 · VW 507.00', qty: 4.3, unit: 'L', on: '2026-11-01', km: 250000 },
+      // the newest oil filter said nothing, so last year's part number
+      { name: 'Oil filter', details: {}, summary: 'MANN HU 7008 z', qty: null, unit: null, on: '2025-11-01', km: 235000 },
+      { name: 'Air filter', details: {}, summary: 'C 30 005', qty: null, unit: null, on: '2025-11-01', km: 235000 },
+    ]);
+  });
+});

@@ -12,7 +12,7 @@ import { useCurrentProfile } from '@/features/auth/profiles';
 import { itemIsLow, useItems } from '@/features/inventory/api';
 import { useWalletBalance } from '@/features/money/api';
 import { useCars } from '@/features/cars/api';
-import { dueSummary, useDue } from '@/features/cars/due';
+import { dueKey, dueSummary, useDue } from '@/features/cars/due';
 
 import { useJobs } from '@/features/jobs/api';
 import { useSettings } from '@/features/settings/api';
@@ -125,7 +125,7 @@ function DueTile() {
       {urgent.length > 0 && (
         <ul className="flex flex-col gap-1 border-t pt-2 text-sm">
           {urgent.map((i) => (
-            <li key={i.entryId} className="flex items-baseline gap-2">
+            <li key={dueKey(i)} className="flex items-baseline gap-2">
               <span className={cn('size-2 shrink-0 translate-y-[-1px] rounded-full', i.state === 'overdue' ? 'bg-destructive' : 'bg-warning')} />
               <span className="min-w-0 flex-1 truncate">
                 <span className="font-medium">{i.car.plate ?? i.car.ref}</span> · {dueSummary(i)}

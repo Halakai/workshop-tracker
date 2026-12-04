@@ -254,10 +254,11 @@ describe('the service checklist', () => {
     expect((await asAdmin.from('service_items').delete().eq('id', added!.id).select()).data).toHaveLength(1);
   });
 
-  it('inspection, tyres, repair and brakes are kinds now, not service types', async () => {
+  it('inspection, tyres and repair are kinds now, not service types', async () => {
     const { data } = await service.from('service_types').select('name');
     const names = data!.map((t) => t.name.toLowerCase());
-    for (const gone of ['technical inspection', 'tyres', 'repair', 'brakes']) expect(names).not.toContain(gone);
+    // (Brakes came back in v2 P1 as a kind of service that ticks the pads, discs and fluid)
+    for (const gone of ['technical inspection', 'tyres', 'repair']) expect(names).not.toContain(gone);
     expect(names).toContain('small service');
   });
 });

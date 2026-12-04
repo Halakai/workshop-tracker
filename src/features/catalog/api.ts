@@ -97,29 +97,6 @@ export function useAddToolCategory() {
   });
 }
 
-export function useAddServiceType() {
-  const invalidate = useInvalidate('service_types');
-  return useMutation({
-    mutationFn: async (values: TablesInsert<'service_types'>) => {
-      const { data, error } = await supabase.from('service_types').insert(values).select().single();
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: invalidate,
-  });
-}
-
-export function useAddServiceItem() {
-  const invalidate = useInvalidate('service_items');
-  return useMutation({
-    mutationFn: async (values: TablesInsert<'service_items'>) => {
-      const { data, error } = await supabase.from('service_items').insert(values).select().single();
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: invalidate,
-  });
-}
 
 export function usePhotoAlbums() {
   return useQuery({

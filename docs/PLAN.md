@@ -1,6 +1,6 @@
 # Workshop Tracker: plan
 
-Status: **approved 10.10.2026, M1–M7 built and deployed; changes after testing done (R1–R3)**.
+Status: **approved 10.10.2026, M1–M7 built and deployed; changes after testing done (R1–R7); v2 planned in §15**.
 Your answers are recorded in §9 and worked into the sections below. Changes made along the way:
 - categories, units and brands became editable lists;
 - part numbers became unique auto-generated IDs;
@@ -797,3 +797,91 @@ Each step is shown in `demo.html` before it goes live.
   what's due next. History icons per kind; money made by an entry opens the entry.
 - **Due (R7-4):** `src/domain/due.ts`, `/due` page (overdue · soon · later, call button for customers), a Due tile
   across the top of Home, the most urgent reminder on car cards, all of a car's reminders on its page.
+
+---
+
+## 15. v2 (planned 04.12.2026)
+
+**Asked for:** "if this was v1, how would you make it v2?"
+
+**Your answers:** v2 is still our own app, only much better: not a product for other workshops, and not "going
+official" with fiscal invoices. You picked **works without signal**; asked to go deeper into entries, **every kind
+of service precise**; and asked me to think of features useful in a small workshop. You didn't pick these for now:
+QR labels and a receipt reader, push notifications and WhatsApp reminders, a timer and profit reports.
+
+**What v1 lacked:**
+- Every kind of service showed the same checklist, so picking Timing belt ticked nothing.
+- An item's details were one free-text box.
+- There was one reminder per kind, so a timing belt service replaced the oil-change reminder.
+- §0 #9's IDs made on the phone were never built, and offline saving needs them.
+
+| Step | What |
+|---|---|
+| **P1** | Precise services: a template per kind, fields per checklist item, what the car takes, a reminder per item |
+| **P2** | Inspection defects by category → repair or job, fault codes, warranty and comebacks, tyre tread per wheel and age |
+| **P3** | Check-up sheet (green / amber / red with photos) → recommended work → quote (V3) → the customer approves on the key page |
+| **P4** | Works without signal: saved query cache, an Outbox for what's done at the car, request IDs; money admin stays online-only |
+| **P5** | Parts to order and Waiting for parts, flip prospects with the highest price to offer, model notes, tyre hotel |
+
+Each step is shown in `demo.html` before it goes live. From P1 on, a save function that P4 will queue takes a
+request ID made on the phone, so sending it twice does no harm.
+
+### Precise services (P1)
+
+- **A template per kind of service** (Lists → Service kinds: which checklist items it ticks). Picking a kind ticks
+  them, and you untick what wasn't done. Picking another kind swaps the items you haven't touched.
+
+  | Kind | Ticks |
+  |---|---|
+  | Small service | Engine oil, Oil filter |
+  | Big service | Engine oil, Oil filter, Air filter, Cabin filter, Fuel filter, Spark plugs |
+  | Timing belt | Timing belt kit, Water pump, Auxiliary belt, Coolant |
+  | Brakes | Brake pads front, Brake discs front, Brake fluid |
+  | A/C service | Refrigerant, Cabin filter |
+  | Gearbox oil | Gearbox oil, Gearbox filter |
+  | Battery | Battery |
+
+  An item can be for petrol or diesel engines only (Spark plugs, Glow plugs). It is left out on a car whose fuel
+  says otherwise.
+- **Fields per checklist item** replace the one "brand, spec or part no." box. They're kept in the list, so an
+  admin can add fields to any item, and a member adding a new item gives it fields. A field is text (with
+  suggestions), a number (with its unit) or a choice:
+
+  | Item | Fields |
+  |---|---|
+  | Engine oil | viscosity (5W-30 …), norm (VW 507.00), brand; the amount in L |
+  | Filters, plugs, belts, water pump, wipers | brand, part number |
+  | Brake pads / discs | brand, part number, measured before (mm) |
+  | Brake fluid | DOT 4 / DOT 4 LV / DOT 5.1, water before (%) |
+  | Coolant | type (G12 / G12+ / G13 …), protects to (°C) |
+  | Gearbox oil | spec (75W-90, ATF, DSG …), brand |
+  | Refrigerant | R134a / R1234yf, leak test passed / failed; the amount in g |
+  | Battery | brand, Ah, cold-cranking A |
+
+  The line's details are saved as data. Its old text (`detail`) becomes their summary
+  ("5W-30 · VW 507.00 · Castrol"), so the history, key pages and invoices keep showing it. Old free text stays.
+- **What this car takes:** a card on the car (Photos & docs tab), built from the newest line of each item, e.g.
+  "Engine oil 4.3 L · 5W-30 · VW 507.00", "Oil filter Mann HU 7008 z", plus the fitted tyres. Ticking an item
+  starts with what the car took last time.
+- **A reminder per item.** An item can have an interval (km and/or months):
+
+  | Item | Interval |
+  |---|---|
+  | Engine oil | 15 000 km / 12 months |
+  | Air filter, fuel filter | 30 000 km / 24 months |
+  | Cabin filter | 12 months |
+  | Spark plugs | 60 000 km / 48 months |
+  | Gearbox oil | 60 000 km |
+  | Timing belt kit | 120 000 km / 60 months |
+  | Brake fluid, refrigerant | 24 months |
+  | Coolant | 60 months |
+
+  An entry's form lists what's due next for each ticked item that has an interval. It starts with this car's own
+  last interval for the item, else the list's, and can be changed or switched off. The newest line of an item on a
+  car is its reminder, whatever kind of entry it came in. So a timing belt no longer replaces the oil, and a timing
+  belt done as a Repair counts too. The Due page shows each item on its own ("Engine oil · at 256 800 km"). The
+  old reminder of a whole service moves to its Engine oil line; one without an oil line stays as "Service".
+- **DB:** `service_items.fields` (jsonb: key, label, type text/number/choice, unit, options), `interval_km`,
+  `interval_months`, `only_fuel`; `service_type_items` (members add, admins remove); `car_service_lines.details`
+  (jsonb), `next_due_on` and `next_due_km`; `save_car_service()` takes them, plus `p_request_id`
+  (`app.applied_requests`: the same request returns the entry saved the first time).

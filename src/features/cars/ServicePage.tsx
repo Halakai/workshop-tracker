@@ -332,25 +332,28 @@ function Text({ label, text }: { label: string; text: string }) {
 function ItemRow({ line, onTakeOut }: { line: EntryLine; onTakeOut?: () => void }) {
   const qty = line.qty != null ? formatQuantity(toMilli(line.qty), line.unit ?? (line.source === 'stock' ? '' : '×')) : null;
   const source = ITEM_SOURCES.find((s) => s.value === line.source)?.label;
+  // its own reminder (P1): "next at 256 800 km or by 04.12.2027"
+  const next = [line.next_due_km != null && `at ${formatInteger(line.next_due_km)} km`, line.next_due_on && `${line.next_due_km != null ? 'or by' : 'by'} ${formatDate(line.next_due_on)}`].filter(Boolean).join(' ');
   return (
     <li className="flex items-start">
       <div className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3">
         <Check className="mt-0.5 size-5 shrink-0 text-success" />
-        <Item title={line.name} meta={[line.detail, qty, source].filter(Boolean).join(' · ')} amount={line.source === 'had' ? null : line.price_cents} />
+        <Item title={line.name} meta={[line.detail, qty, source].filter(Boolean).join(' · ')} wrap extra={next ? `Next ${next}` : undefined} amount={line.source === 'had' ? null : line.price_cents} />
       </div>
       {onTakeOut && <TakeOut onClick={onTakeOut} />}
     </li>
   );
 }
 
-function Item({ title, meta, amount }: { title: string; meta: string; amount: number | null }) {
+function Item({ title, meta, amount, wrap, extra }: { title: string; meta: string; amount: number | null; wrap?: boolean; extra?: string }) {
   return (
     <div className="min-w-0 flex-1">
       <div className="flex items-baseline justify-between gap-2">
         <span className="truncate font-medium">{title}</span>
         <span className="font-semibold tabular-nums">{amount != null ? formatMoney(amount) : '—'}</span>
       </div>
-      {meta && <p className="truncate text-sm text-muted-foreground">{meta}</p>}
+      {meta && <p className={cn('text-sm text-muted-foreground', wrap ? 'break-words' : 'truncate')}>{meta}</p>}
+      {extra && <p className="text-xs text-muted-foreground">{extra}</p>}
     </div>
   );
 }

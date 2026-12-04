@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import type { Json, Tables, TablesInsert, TablesUpdate } from '@/lib/database.types';
 import { entryTitle, entryTotal, pricesByName } from '@/domain/carEntries';
+import { parseDetails, parseFields, type Details } from '@/domain/serviceItems';
 import { todayIso } from '@/domain/dates';
 import { buildUseOnCar } from '@/domain/stock';
 import { stockOf, usePostMovement, type Item } from '@/features/inventory/api';
@@ -49,7 +50,7 @@ export function useCarServices(carId: string | undefined) {
 export type CarService = NonNullable<ReturnType<typeof useCarServices>['data']>[number];
 export type EntryLine = CarService['lines'][number];
 
-/** The service checklist (Lists → Service checklist). */
+/** The service checklist (Lists → Service checklist), each item with its fields read. */
 export function useServiceItems() {
   return useQuery({
     queryKey: ['service-items'],
@@ -57,11 +58,48 @@ export function useServiceItems() {
     queryFn: async () => {
       const { data, error } = await supabase.from('service_items').select('*').order('sort_order').order('name');
       if (error) throw error;
-      return data;
+      return data.map((i) => ({ ...i, itemFields: parseFields(i.fields) }));
     },
   });
 }
 export type ServiceItem = NonNullable<ReturnType<typeof useServiceItems>['data']>[number];
+
+/** Which items each kind of service ticks (its template). */
+export function useServiceTypeItems() {
+  return useQuery({
+    queryKey: ['service-type-items'],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('service_type_items').select('service_type_id, service_item_id');
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Values typed into an item's fields before (by item and field), to suggest them again. */
+export function useDetailSuggestions() {
+  const lines = useQuery({
+    queryKey: ['entry-details'],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('car_service_lines').select('name, details').eq('kind', 'item').neq('details', '{}');
+      if (error) throw error;
+      return data;
+    },
+  });
+  return useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const l of lines.data ?? []) {
+      for (const [key, value] of Object.entries(parseDetails(l.details))) {
+        const k = `${l.name.trim().toLowerCase()}|${key}`;
+        if (!map.has(k)) map.set(k, new Set());
+        map.get(k)!.add(value);
+      }
+    }
+    return (item: string, key: string) => [...(map.get(`${item.trim().toLowerCase()}|${key}`) ?? [])].sort((a, b) => a.localeCompare(b));
+  }, [lines.data]);
+}
 
 /** Earlier entries' prices by line name: each line starts with last time's price. */
 export function useEntryPrices() {
@@ -88,6 +126,9 @@ export interface EntryStockPart {
   qtyMilli: number;
   name: string;
   detail: string | null;
+  details: Details;
+  nextDueOn: string | null;
+  nextDueKm: number | null;
 }
 
 export interface SaveEntryArgs {
@@ -99,6 +140,8 @@ export interface SaveEntryArgs {
   tyres: Record<string, unknown> | null;
   /** parts from workshop stock to post and add (new ones only) */
   stock: EntryStockPart[];
+  /** a new entry's: made once per form, so saving it again (a retry after a lost reply) doesn't make a second one */
+  requestId: string | null;
 }
 
 /**
@@ -117,6 +160,7 @@ export function useSaveEntry() {
         p_lines: a.lines as Json,
         p_paid_by: (a.paidBy ?? null) as unknown as string,
         p_tyres: (a.tyres ?? null) as unknown as Json,
+        p_request_id: (a.requestId ?? null) as unknown as string,
       });
       if (error) throw error;
       const failed: string[] = [];
@@ -131,6 +175,9 @@ export function useSaveEntry() {
             p_movement_id: movementId,
             p_name: s.name,
             p_detail: (s.detail ?? null) as unknown as string,
+            p_details: s.details,
+            p_next_due_on: (s.nextDueOn ?? null) as unknown as string,
+            p_next_due_km: (s.nextDueKm ?? null) as unknown as number,
           });
           if (lineError) throw lineError;
         } catch (e) {
@@ -245,6 +292,7 @@ function useInvalidate() {
       queryClient.invalidateQueries({ queryKey: ['transactions'] }),
       queryClient.invalidateQueries({ queryKey: ['items'] }),
       queryClient.invalidateQueries({ queryKey: ['entry-prices'] }),
+      queryClient.invalidateQueries({ queryKey: ['entry-details'] }),
       queryClient.invalidateQueries({ queryKey: ['car-service-garages'] }),
       queryClient.invalidateQueries({ queryKey: ['due-entries'] }),
     ]);

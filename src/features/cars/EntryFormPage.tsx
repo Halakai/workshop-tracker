@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { Loader2, Package, Plus, X } from 'lucide-react';
@@ -17,17 +17,19 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegen
 import { carTitle } from '@/domain/cars';
 import { addYears, COVERS, ENTRY_KINDS, INSPECTION_FEES, ITEM_SOURCES, REPAIR_SYSTEMS, TYRE_JOBS, type EntryKind, type NamePrices } from '@/domain/carEntries';
 import { latestMileage } from '@/domain/carServices';
-import { nextServiceDefaults, nextSwapDate } from '@/domain/due';
+import { nextDueDefaults, nextSwapDate, type PreviousDue } from '@/domain/due';
 import { partSummary } from '@/domain/carParts';
 import { centsToInput, formatMoney, parseMoney } from '@/domain/money';
-import { todayIso } from '@/domain/dates';
+import { formatDate, todayIso } from '@/domain/dates';
+import { carTakes, cleanDetails, detailSummary, parseDetails, sameName, templateItems, type Details, type ItemField } from '@/domain/serviceItems';
+import { newId } from '@/lib/ids';
 import { formatInteger, formatQuantity, parseQuantity, toMilli } from '@/domain/quantity';
 import { issueDelta } from '@/domain/stock';
 import { syncErrorMessage } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import { useGoBack } from '@/lib/navigation';
 import { getLastPayer, setLastPayer, usePayerOptions } from '@/features/money/accounts';
-import { ensureBrand } from '@/features/catalog/api';
+import { ensureBrand, useBrands } from '@/features/catalog/api';
 import { stockOf, unitOf, type Item } from '@/features/inventory/api';
 import { useJobsByCar } from '@/features/jobs/api';
 import { useCar, type Car } from './api';
@@ -36,10 +38,12 @@ import { ENTRY_ICONS } from './entryIcons';
 import {
   useCarParts,
   useCarServices,
+  useDetailSuggestions,
   useEntryPrices,
   useGarages,
   useSaveEntry,
   useServiceItems,
+  useServiceTypeItems,
   useServiceTypes,
   type CarService,
   type EntryLine,
@@ -83,6 +87,13 @@ export function EntryFormPage() {
 // What the form holds
 // ---------------------------------------------------------------------------
 
+/** When an item is due next, once it's been changed by hand (otherwise it follows the form). */
+interface NextDue {
+  remind: boolean;
+  km: string;
+  on: string;
+}
+
 /** A part or consumable: a ticked checklist item (service) or a part of a repair. */
 interface ItemRow {
   key: string;
@@ -91,15 +102,25 @@ interface ItemRow {
   /** on the checklist: ticked or not; repair parts are always in */
   checked: boolean;
   fromList: boolean;
+  /** free text: brand, spec or part no. (items without fields) */
   detail: string;
+  /** the item's fields as filled in */
+  details: Details;
+  /** an older line's free text, from before the item had fields */
+  legacy: string | null;
+  /** what this car took last time, when it was only written as text (shown, not saved) */
+  lastText: string | null;
   qty: string;
   unit: string | null;
   source: 'bought' | 'stock' | 'had';
   price: string;
   /** a new part from stock */
   stockItem: Item | null;
-  /** a part from stock saved earlier: shown, not changed here */
+  /** a part from stock saved earlier: its amount and price stay, its details can change */
   savedStock: EntryLine | null;
+  /** ticked by the kind of service and not touched since: picking another kind takes it off again */
+  auto: boolean;
+  next: NextDue | null;
 }
 
 /** A priced line: work, a fee, a tyre job, an insurance premium. */
@@ -126,11 +147,39 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
   const prices = useEntryPrices();
   const checklist = useServiceItems().data ?? [];
   const types = useServiceTypes();
+  const templates = useServiceTypeItems();
+  const suggestionsOf = useDetailSuggestions();
+  const brands = useBrands();
   const parts = useCarParts(car.owner_kind === 'customer' ? undefined : car.id);
   const jobs = useJobsByCar().get(car.id) ?? [];
   const services = useCarServices(car.id);
   const workshop = car.owner_kind === 'workshop';
   const customer = car.owner_kind === 'customer';
+  // a new entry's request ID: saving it again (a retry after a lost reply) doesn't make a second one
+  const [requestId] = useState(newId);
+
+  // the checklist item a line is (by name), its fields, and what this car took last time
+  const itemOf = (name: string) => checklist.find((c) => sameName(c.name, name));
+  const fieldsOf = (name: string): ItemField[] => itemOf(name)?.itemFields ?? [];
+  const others = useMemo(() => (services.data ?? []).filter((s) => s.id !== entry?.id), [services.data, entry?.id]);
+  const takes = useMemo(
+    () => carTakes(others, (name) => checklist.find((c) => sameName(c.name, name))?.itemFields ?? []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [others, checklist.length],
+  );
+  /** this car's newest line of an item that said when it's due next, for the car's own interval */
+  const previousDue = (name: string): PreviousDue | null => {
+    for (const s of others) {
+      const l = s.lines.find((x) => x.kind === 'item' && sameName(x.name, name) && (x.next_due_on || x.next_due_km != null));
+      if (l) return { performed_on: s.performed_on, mileage_km: s.mileage_km, next_due_on: l.next_due_on, next_due_km: l.next_due_km };
+    }
+    return null;
+  };
+  const brandNames = useMemo(() => (brands.data ?? []).map((b) => b.name), [brands.data]);
+  const suggestionsFor = (item: string, key: string) => {
+    const earlier = suggestionsOf(item, key);
+    return key === 'brand' ? [...new Set([...earlier, ...brandNames])] : earlier;
+  };
 
   const [kind, setKind] = useState<EntryKind>((entry?.kind as EntryKind) ?? (ENTRY_KINDS.find((k) => k.value === params.get('kind'))?.value ?? 'service'));
   const garages = useGarages(kind);
@@ -163,25 +212,69 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
 
   // items: the checklist (a service) or the parts (a repair), with what was saved before
   const savedItems = (entry?.lines ?? []).filter((l) => l.kind === 'item');
-  const [items, setItems] = useState<ItemRow[]>(() => {
-    const fromLine = (l: EntryLine, fromList: boolean): ItemRow => ({
+  const [items, setItems] = useState<ItemRow[]>(() =>
+    savedItems.map((l): ItemRow => {
+      const details = parseDetails(l.details);
+      const hasFields = fieldsOf(l.name).length > 0;
+      const oldText = hasFields && Object.keys(details).length === 0 && l.source !== 'stock' ? l.detail : null;
+      return {
+        key: newKey(),
+        lineId: l.id,
+        name: l.name,
+        checked: true,
+        fromList: Boolean(itemOf(l.name)),
+        detail: oldText ? '' : (l.detail ?? ''),
+        details,
+        legacy: oldText,
+        lastText: null,
+        qty: l.qty != null ? String(Number(l.qty)) : '',
+        unit: l.unit,
+        source: (l.source as ItemRow['source']) ?? 'bought',
+        price: l.price_cents != null && l.source !== 'stock' ? centsToInput(l.price_cents) : '',
+        stockItem: null,
+        savedStock: l.source === 'stock' ? l : null,
+        auto: false,
+        next: { remind: l.next_due_on != null || l.next_due_km != null, km: l.next_due_km != null ? String(l.next_due_km) : '', on: l.next_due_on ?? '' },
+      };
+    }),
+  );
+  // the checklist's items that aren't ticked yet (or don't fit the engine), after the ticked ones
+  const unticked = checklist.filter((c) => !items.some((i) => sameName(i.name, c.name)));
+
+  /** A ticked checklist item, starting with what this car took last time and last time's price. */
+  const startRow = (name: string, unit: string | null, auto: boolean): ItemRow => {
+    const last = takes.find((t) => sameName(t.name, name));
+    const hasFields = fieldsOf(name).length > 0;
+    return {
       key: newKey(),
-      lineId: l.id,
-      name: l.name,
+      name,
       checked: true,
-      fromList,
-      detail: l.detail ?? '',
-      qty: l.qty != null ? String(Number(l.qty)) : '',
-      unit: l.unit,
-      source: (l.source as ItemRow['source']) ?? 'bought',
-      price: l.price_cents != null && l.source !== 'stock' ? centsToInput(l.price_cents) : '',
+      fromList: true,
+      detail: hasFields ? '' : (last?.summary ?? ''),
+      details: hasFields ? { ...(last?.details ?? {}) } : {},
+      legacy: null,
+      lastText: hasFields && last && Object.keys(last.details).length === 0 ? last.summary : null,
+      qty: last?.qty != null ? String(last.qty) : '',
+      unit: unit ?? last?.unit ?? null,
+      source: 'bought',
+      price: lastPrice(name),
       stockItem: null,
-      savedStock: l.source === 'stock' ? l : null,
+      savedStock: null,
+      auto,
+      next: null,
+    };
+  };
+  /** Picking a kind of service ticks its items; ones it ticked before and nobody touched come off again. */
+  const pickType = (id: string) => {
+    setTypeId(id);
+    const ids = (templates.data ?? []).filter((t) => t.service_type_id === id).map((t) => t.service_item_id);
+    const wanted = templateItems(ids, checklist, car.fuel);
+    setItems((rows) => {
+      const kept = rows.filter((r) => !r.auto || wanted.some((w) => sameName(w.name, r.name)));
+      const added = wanted.filter((w) => !kept.some((r) => sameName(r.name, w.name))).map((w) => startRow(w.name, w.unit, true));
+      return [...kept, ...added];
     });
-    return savedItems.map((l) => fromLine(l, checklist.some((c) => c.name.toLowerCase() === l.name.toLowerCase())));
-  });
-  // the checklist's items that aren't ticked yet, after the ticked ones
-  const unticked = checklist.filter((c) => !items.some((i) => i.name.toLowerCase() === c.name.toLowerCase()));
+  };
 
   // priced lines: work, fees, tyre jobs, insurance
   const savedPriced = (entry?.lines ?? []).filter((l) => l.kind !== 'item');
@@ -234,27 +327,32 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
     ...(services.data ?? []).map((s) => ({ km: s.mileage_km, date: s.performed_on })),
   ]);
 
-  // what's due next (R7-4): a service at a mileage and/or a date, the next tyre swap. It follows the form until
-  // it is changed by hand.
+  // what's due next: the next tyre swap (R7-4) follows the form until it is changed by hand
   const [remind, setRemind] = useState(entry ? Boolean(entry.next_due_on || entry.next_due_km != null) : true);
   const [nextOn, setNextOn] = useState(entry?.next_due_on ?? '');
-  const [nextKm, setNextKm] = useState(entry?.next_due_km != null ? String(entry.next_due_km) : '');
   const [nextTouched, setNextTouched] = useState(Boolean(entry));
-  const previousService = (services.data ?? []).find((s) => s.kind === 'service' && s.id !== entry?.id && (s.next_due_on || s.next_due_km != null));
   const seasonOn = newTyres ? tyre.season : swapping ? String((sets.find((s) => s.id === setOn)?.details as Record<string, unknown> | undefined)?.season ?? '') : '';
-  const kmNow = mileage.trim() ? Number(mileage.replace(/\s/g, '')) : (mileagePoint?.km ?? null);
+  const kmTyped = mileage.trim() ? Number(mileage.replace(/\s/g, '')) : null;
+  const kmNow = kmTyped !== null && Number.isFinite(kmTyped) ? kmTyped : (mileagePoint?.km ?? null);
   useEffect(() => {
-    if (nextTouched) return;
-    if (kind === 'service') {
-      const d = nextServiceDefaults({ date, km: Number.isFinite(kmNow) ? kmNow : null, previous: previousService });
-      setNextOn(d.date);
-      setNextKm(d.km != null ? String(d.km) : '');
-    } else if (kind === 'tyres') {
-      setNextOn(nextSwapDate(seasonOn, date) ?? '');
-      setNextKm('');
-    }
-  }, [nextTouched, kind, date, kmNow, previousService, seasonOn]);
-  const remindable = kind === 'service' || kind === 'tyres';
+    if (nextTouched || kind !== 'tyres') return;
+    setNextOn(nextSwapDate(seasonOn, date) ?? '');
+  }, [nextTouched, kind, date, seasonOn]);
+  const remindable = kind === 'tyres';
+
+  // and each item (P1): from this car's own last interval for it, else the checklist's
+  const itemDefaults = (row: ItemRow) => {
+    const def = itemOf(row.name);
+    return nextDueDefaults({ date, km: kmNow, intervalKm: def?.interval_km, intervalMonths: def?.interval_months, previous: previousDue(row.name) });
+  };
+  const itemNext = (row: ItemRow): { date: string | null; km: number | null } | null => {
+    if (!row.next) return itemDefaults(row);
+    if (!row.next.remind) return null;
+    const km = row.next.km.replace(/\s/g, '');
+    const out = { date: row.next.on || null, km: /^\d{1,7}$/.test(km) ? Number(km) : null };
+    return out.date || out.km != null ? out : null;
+  };
+  const itemsRemind = kind === 'service' || kind === 'repair';
 
   // what it all comes to
   const itemsIn = items.filter((i) => i.checked);
@@ -275,11 +373,24 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
 
-  const updateItem = (key: string, change: Partial<ItemRow>) => setItems((rows) => rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
-  const tick = (name: string, unit: string | null) =>
-    setItems((rows) => [...rows, { key: newKey(), name, checked: true, fromList: true, detail: '', qty: '', unit, source: 'bought', price: lastPrice(name), stockItem: null, savedStock: null }]);
+  // anything changed by hand stays when another kind of service is picked
+  const updateItem = (key: string, change: Partial<ItemRow>) => setItems((rows) => rows.map((r) => (r.key === key ? { ...r, ...change, auto: false } : r)));
+  const tick = (name: string, unit: string | null) => setItems((rows) => [...rows, startRow(name, unit, false)]);
   const addPart = (name = '') =>
-    setItems((rows) => [...rows, { key: newKey(), name, checked: true, fromList: false, detail: '', qty: '', unit: null, source: 'bought', price: name ? lastPrice(name) : '', stockItem: null, savedStock: null }]);
+    setItems((rows) => [
+      ...rows,
+      { key: newKey(), name, checked: true, fromList: false, detail: '', details: {}, legacy: null, lastText: null, qty: '', unit: null, source: 'bought', price: name ? lastPrice(name) : '', stockItem: null, savedStock: null, auto: false, next: null },
+    ]);
+  /** Changes an item's reminder; the first change starts from what it showed. */
+  const changeNext = (row: ItemRow, change: Partial<NextDue>) => {
+    const d = itemDefaults(row);
+    const base = row.next ?? { remind: Boolean(d), km: d?.km != null ? String(d.km) : '', on: d?.date ?? '' };
+    updateItem(row.key, { next: { ...base, ...change } });
+  };
+  const detailsOf = (i: ItemRow) => cleanDetails(fieldsOf(i.name), i.details);
+  /** What the line shows in the history: its details' summary, else its old text, else what was typed. */
+  const detailOf = (i: ItemRow, details: Details) => detailSummary(fieldsOf(i.name), details) ?? i.legacy ?? (i.detail.trim() || null);
+  const dueRows = itemsRemind ? itemsIn.filter((i) => i.name.trim() && (i.next || itemDefaults(i))) : [];
 
   const submit = async () => {
     setError(null);
@@ -291,6 +402,9 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
     if (kind === 'tyres' && !priced.some((r) => r.on) && !newTyres && !description.trim()) return setError('What was done to the tyres?');
     for (const i of itemsIn) {
       if (!i.name.trim()) return setError('Give each part a name');
+      const d = detailsOf(i);
+      if ('error' in d) return setError(`${i.name}: ${d.error}`);
+      if (i.next?.remind && i.next.km.trim() && !/^\d{1,7}$/.test(i.next.km.replace(/\s/g, ''))) return setError(`${i.name}: next at whole kilometres`);
       if (i.source === 'bought' && badMoney(i.price)) return setError(`${i.name}: enter a price (or leave it empty)`);
       if (i.source === 'stock' && !i.savedStock) {
         if (!i.stockItem) return setError(`${i.name}: pick it from stock`);
@@ -303,9 +417,15 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
     if (workshop && paidMoney > 0 && !paidBy) return setError('Who paid?');
 
     const lines: Record<string, unknown>[] = [];
+    const cleanOf = (i: ItemRow) => (detailsOf(i) as { details: Details }).details;
+    const dueOf = (i: ItemRow) => {
+      const next = itemsRemind ? itemNext(i) : null;
+      return { next_due_on: next?.date ?? null, next_due_km: next?.km ?? null };
+    };
     for (const i of itemsIn) {
+      const details = cleanOf(i);
       if (i.source === 'stock') {
-        if (i.savedStock) lines.push({ id: i.lineId, source: 'stock' });
+        if (i.savedStock) lines.push({ id: i.lineId, source: 'stock', detail: detailOf(i, details), details, ...dueOf(i) });
         continue;
       }
       const q = i.qty.trim() ? parseQuantity(i.qty) : null;
@@ -313,11 +433,13 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
         id: i.lineId,
         kind: 'item',
         name: i.name.trim(),
-        detail: i.detail.trim() || null,
+        detail: detailOf(i, details),
+        details,
         qty: q !== null ? q / 1000 : null,
         unit: q !== null ? i.unit : null,
         source: i.source,
         price_cents: i.source === 'bought' ? money(i.price) : null,
+        ...dueOf(i),
       });
     }
     if (tyresTouchSets && newTyres) {
@@ -333,7 +455,11 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
 
     const stock: EntryStockPart[] = itemsIn
       .filter((i) => i.source === 'stock' && !i.savedStock && i.stockItem)
-      .map((i) => ({ item: i.stockItem!, qtyMilli: parseQuantity(i.qty)!, name: i.name.trim(), detail: i.detail.trim() || null }));
+      .map((i) => {
+        const details = cleanOf(i);
+        const due = dueOf(i);
+        return { item: i.stockItem!, qtyMilli: parseQuantity(i.qty)!, name: i.name.trim(), detail: detailOf(i, details), details, nextDueOn: due.next_due_on, nextDueKm: due.next_due_km };
+      });
 
     const where_ = where === 'garage' || customer || kind === 'inspection' || kind === 'insurance' ? garage.trim() || null : null;
     try {
@@ -374,13 +500,15 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
           cover: kind === 'insurance' ? cover : null,
           problem: kind === 'repair' ? problem : null,
           system: kind === 'repair' ? system || null : null,
-          next_due_on: remindable && remind ? nextOn || null : null,
-          next_due_km: kind === 'service' && remind && /^\d{1,7}$/.test(nextKm.replace(/\s/g, '')) ? Number(nextKm.replace(/\s/g, '')) : null,
+          // a service's own reminder from before items had theirs stays as it was; tyres: the next swap
+          next_due_on: kind === 'service' ? (entry?.kind === 'service' ? entry.next_due_on : null) : remindable && remind ? nextOn || null : null,
+          next_due_km: kind === 'service' && entry?.kind === 'service' ? entry.next_due_km : null,
         },
         lines,
         paidBy: workshop ? paidBy : null,
         tyres,
         stock,
+        requestId: entry ? null : requestId,
       });
       if (workshop && paidBy) setLastPayer(paidBy);
       toast.success(entry ? 'Saved' : `${ENTRY_KINDS.find((k) => k.value === kind)!.label} added`);
@@ -481,17 +609,27 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
             <>
               <Field>
                 <FieldLabel>Kind of service</FieldLabel>
-                <ToggleGroup type="single" variant="outline" spacing={2} className="flex flex-wrap" value={typeId} onValueChange={setTypeId}>
+                <ToggleGroup type="single" variant="outline" spacing={2} className="flex flex-wrap" value={typeId} onValueChange={pickType}>
                   {(types.data ?? []).map((t) => (
                     <ToggleGroupItem key={t.id} value={t.id} className={chip}>
                       {t.name}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
+                <FieldDescription>Ticks what that kind of service changes, with what this car took last time.</FieldDescription>
               </Field>
               <FieldSet>
                 <FieldLegend>What was changed</FieldLegend>
-                <ItemList rows={items} prices={prices} customer={customer} onChange={updateItem} onRemove={(key) => setItems((rows) => rows.filter((r) => r.key !== key))} onPick={setPicking} />
+                <ItemList
+                  rows={items}
+                  prices={prices}
+                  customer={customer}
+                  fieldsOf={fieldsOf}
+                  suggestionsFor={suggestionsFor}
+                  onChange={updateItem}
+                  onRemove={(key) => setItems((rows) => rows.filter((r) => r.key !== key))}
+                  onPick={setPicking}
+                />
                 {unticked.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {unticked.map((c) => (
@@ -504,7 +642,7 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
                 <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => addPart()}>
                   <Plus /> Something else
                 </Button>
-                <FieldDescription>Tap what was changed; each can take its brand or spec, the amount and where it came from. The list is under More → Lists.</FieldDescription>
+                <FieldDescription>Tap what was changed; each asks for its own details, the amount and where it came from. The lists are under More → Lists.</FieldDescription>
               </FieldSet>
               <Field>
                 <FieldLabel htmlFor="entry-desc">Notes on the work (optional)</FieldLabel>
@@ -653,7 +791,16 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
               </Field>
               <FieldSet>
                 <FieldLegend>Parts</FieldLegend>
-                <ItemList rows={items} prices={prices} customer={customer} onChange={updateItem} onRemove={(key) => setItems((rows) => rows.filter((r) => r.key !== key))} onPick={setPicking} />
+                <ItemList
+                  rows={items}
+                  prices={prices}
+                  customer={customer}
+                  fieldsOf={fieldsOf}
+                  suggestionsFor={suggestionsFor}
+                  onChange={updateItem}
+                  onRemove={(key) => setItems((rows) => rows.filter((r) => r.key !== key))}
+                  onPick={setPicking}
+                />
                 <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => addPart()}>
                   <Plus /> Part
                 </Button>
@@ -661,36 +808,32 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
             </>
           )}
 
+          {dueRows.length > 0 && (
+            <FieldSet>
+              <FieldLegend>What’s due next</FieldLegend>
+              <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
+                {dueRows.map((r) => (
+                  <NextDueRow key={r.key} row={r} next={itemNext(r)} remind={r.next ? r.next.remind : Boolean(itemDefaults(r))} onChange={(change) => changeNext(r, change)} />
+                ))}
+              </ul>
+              <FieldDescription>Each starts with this car’s own interval from last time, else the list’s (More → Lists). Untick what shouldn’t remind us.</FieldDescription>
+            </FieldSet>
+          )}
+
           {remindable && (
             <FieldSet>
-              <FieldLegend>{kind === 'service' ? 'Next service' : 'Next swap'}</FieldLegend>
+              <FieldLegend>Next swap</FieldLegend>
               <label className="flex items-center gap-3">
                 <input type="checkbox" className="size-5 accent-primary" checked={remind} onChange={(e) => setRemind(e.target.checked)} />
                 <span className="text-sm">Remind us on Home</span>
               </label>
               {remind && (
-                <div className={cn('grid gap-3', kind === 'service' && 'grid-cols-2')}>
-                  {kind === 'service' && (
-                    <Field>
-                      <FieldLabel htmlFor="entry-next-km">At</FieldLabel>
-                      <SuffixInput id="entry-next-km" suffix="km" inputMode="numeric" value={nextKm} onChange={(e) => (setNextKm(e.target.value), setNextTouched(true))} />
-                    </Field>
-                  )}
-                  <Field>
-                    <FieldLabel htmlFor="entry-next-on">{kind === 'service' ? 'or by' : 'On'}</FieldLabel>
-                    <DateField id="entry-next-on" max={null} value={nextOn} placeholder="No date" onClear={() => (setNextOn(''), setNextTouched(true))} onChange={(d) => (setNextOn(d), setNextTouched(true))} />
-                  </Field>
-                </div>
+                <Field>
+                  <FieldLabel htmlFor="entry-next-on">On</FieldLabel>
+                  <DateField id="entry-next-on" max={null} value={nextOn} placeholder="No date" onClear={() => (setNextOn(''), setNextTouched(true))} onChange={(d) => (setNextOn(d), setNextTouched(true))} />
+                </Field>
               )}
-              {remind && (
-                <FieldDescription>
-                  {kind === 'service'
-                    ? previousService
-                      ? 'Starts with this car’s own interval from its last service.'
-                      : 'Starts with 15 000 km or a year; change it to suit the car.'
-                    : 'Winter tyres come off on 15 April, summer ones on 15 November.'}
-                </FieldDescription>
-              )}
+              {remind && <FieldDescription>Winter tyres come off on 15 April, summer ones on 15 November.</FieldDescription>}
             </FieldSet>
           )}
 
@@ -753,11 +896,13 @@ function pricesHint(p: NamePrices | undefined): string | null {
   return p.times > 1 && p.min !== p.max ? `last ${formatMoney(p.last)} · ${formatMoney(p.min)}–${formatMoney(p.max)}` : `last ${formatMoney(p.last)}`;
 }
 
-/** Ticked items (a service) or parts (a repair): what, its spec, how much, and where it came from with its price. */
+/** Ticked items (a service) or parts (a repair): what, its details, how much, and where it came from with its price. */
 function ItemList({
   rows,
   prices,
   customer,
+  fieldsOf,
+  suggestionsFor,
   onChange,
   onRemove,
   onPick,
@@ -765,6 +910,8 @@ function ItemList({
   rows: ItemRow[];
   prices: Map<string, NamePrices>;
   customer: boolean;
+  fieldsOf: (name: string) => ItemField[];
+  suggestionsFor: (item: string, key: string) => string[];
   onChange: (key: string, change: Partial<ItemRow>) => void;
   onRemove: (key: string) => void;
   onPick: (key: string) => void;
@@ -772,7 +919,13 @@ function ItemList({
   if (rows.length === 0) return null;
   return (
     <ul className="flex flex-col gap-2">
-      {rows.map((r) => (
+      {rows.map((r) => {
+        const fields = fieldsOf(r.name);
+        const setField = (key: string, value: string) => onChange(r.key, { details: { ...r.details, [key]: value } });
+        const amount = (
+          <SuffixInput aria-label="How much" className="h-9" suffix={r.stockItem ? unitOf(r.stockItem).name : (r.unit ?? '×')} inputMode="decimal" value={r.qty} onChange={(e) => onChange(r.key, { qty: e.target.value })} />
+        );
+        return (
         <li key={r.key} className="flex flex-col gap-2 rounded-xl border p-3">
           <div className="flex items-center gap-2">
             <input type="checkbox" checked readOnly className="size-5 shrink-0 accent-[var(--color-success)]" aria-hidden />
@@ -785,6 +938,19 @@ function ItemList({
               <X />
             </Button>
           </div>
+          {fields.length > 0 && (
+            <div className="grid grid-cols-2 gap-2">
+              <FieldCells fields={fields} values={r.details} onChange={setField} suggestions={(key) => suggestionsFor(r.name, key)} />
+              {!r.savedStock && (
+                <label className="flex min-w-0 flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">How much</span>
+                  {amount}
+                </label>
+              )}
+            </div>
+          )}
+          {r.legacy && Object.values(r.details).every((v) => !v.trim()) && <p className="text-xs text-muted-foreground">Written before: {r.legacy}</p>}
+          {r.lastText && Object.values(r.details).every((v) => !v.trim()) && <p className="text-xs text-muted-foreground">Last time: {r.lastText}</p>}
           {r.savedStock ? (
             <p className="text-sm text-muted-foreground">
               <Package className="mr-1 inline size-4" />
@@ -793,10 +959,12 @@ function ItemList({
             </p>
           ) : (
             <>
-              <div className="grid grid-cols-[1fr_6rem] gap-2">
-                <Input aria-label="Brand or spec" placeholder={r.unit === 'L' ? 'e.g. 5W-30 Castrol' : 'Brand, spec or part no.'} className="h-9" value={r.detail} onChange={(e) => onChange(r.key, { detail: e.target.value })} />
-                <SuffixInput aria-label="How much" className="h-9" suffix={r.stockItem ? unitOf(r.stockItem).name : (r.unit ?? '×')} inputMode="decimal" value={r.qty} onChange={(e) => onChange(r.key, { qty: e.target.value })} />
-              </div>
+              {fields.length === 0 && (
+                <div className="grid grid-cols-[1fr_6rem] gap-2">
+                  <Input aria-label="Brand or spec" placeholder={r.unit === 'L' ? 'e.g. 5W-30 Castrol' : 'Brand, spec or part no.'} className="h-9" value={r.detail} onChange={(e) => onChange(r.key, { detail: e.target.value })} />
+                  {amount}
+                </div>
+              )}
               <ToggleGroup type="single" variant="outline" spacing={1} className="flex w-full" value={r.source} onValueChange={(v) => v && onChange(r.key, { source: v as ItemRow['source'] })}>
                 {ITEM_SOURCES.filter((s) => !customer || s.value !== 'stock').map((s) => (
                   <ToggleGroupItem key={s.value} value={s.value} size="sm" className={`flex-1 text-xs ${chip}`}>
@@ -818,8 +986,101 @@ function ItemList({
             </>
           )}
         </li>
-      ))}
+        );
+      })}
     </ul>
+  );
+}
+
+/**
+ * An item's fields, each a cell of a two-column grid: text (with suggestions), a number with its unit, or a
+ * choice (a whole row of chips; tapping the chosen one again clears it).
+ */
+function FieldCells({
+  fields,
+  values,
+  onChange,
+  suggestions,
+}: {
+  fields: ItemField[];
+  values: Details;
+  onChange: (key: string, value: string) => void;
+  suggestions: (key: string) => string[];
+}) {
+  return (
+    <>
+      {fields.map((f) => {
+        const value = values[f.key] ?? '';
+        if (f.type === 'choice') {
+          return (
+            <div key={f.key} className="col-span-2 flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">{f.label}</span>
+              <ToggleGroup type="single" variant="outline" spacing={1} className="flex w-full flex-wrap" value={value} onValueChange={(v) => onChange(f.key, v)}>
+                {(f.options ?? []).map((o) => (
+                  <ToggleGroupItem key={o} value={o} size="sm" className={`flex-1 text-xs ${chip}`}>
+                    {o}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+          );
+        }
+        if (f.type === 'number') {
+          return (
+            <label key={f.key} className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs text-muted-foreground">{f.label}</span>
+              {/* temperatures go below zero, and a phone's decimal keypad has no minus */}
+              <SuffixInput className="h-9" suffix={f.unit ?? ''} inputMode={f.unit === '°C' ? 'text' : 'decimal'} placeholder={f.placeholder} value={value} onChange={(e) => onChange(f.key, e.target.value)} />
+            </label>
+          );
+        }
+        const options = [...new Set([...(f.options ?? []), ...suggestions(f.key)])];
+        return (
+          <div key={f.key} className="flex min-w-0 flex-col gap-1">
+            <span className="text-xs text-muted-foreground">{f.label}</span>
+            <SuggestionInput className="h-9" aria-label={f.label} placeholder={f.placeholder} value={value} onChange={(v) => onChange(f.key, v)} options={options} limit={4} />
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** An item's next reminder: on or off, when, and the fields to change it. */
+function NextDueRow({
+  row,
+  next,
+  remind,
+  onChange,
+}: {
+  row: ItemRow;
+  next: { date: string | null; km: number | null } | null;
+  remind: boolean;
+  onChange: (change: Partial<NextDue>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const when = next ? [next.km != null && `at ${formatInteger(next.km)} km`, next.date && `${next.km != null ? 'or by' : 'by'} ${formatDate(next.date)}`].filter(Boolean).join(' ') : 'no reminder';
+  return (
+    <li className="flex flex-col gap-2 px-3 py-2">
+      <div className="flex items-center gap-3">
+        <input type="checkbox" className="size-5 shrink-0 accent-primary" aria-label={`Remind us about ${row.name}`} checked={remind} onChange={(e) => onChange({ remind: e.target.checked })} />
+        <div className="min-w-0 flex-1">
+          <p className={cn('truncate text-sm font-medium', !remind && 'text-muted-foreground')}>{row.name}</p>
+          {remind && <p className="truncate text-xs text-muted-foreground">{when}</p>}
+        </div>
+        {remind && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(!open)}>
+            {open ? 'Done' : 'Change'}
+          </Button>
+        )}
+      </div>
+      {remind && open && (
+        <div className="flex flex-col gap-2">
+          <SuffixInput aria-label={`${row.name}: next at`} className="h-9" suffix="km" inputMode="numeric" value={row.next?.km ?? (next?.km != null ? String(next.km) : '')} onChange={(e) => onChange({ km: e.target.value })} />
+          <DateField max={null} value={row.next?.on ?? next?.date ?? ''} placeholder="No date" onClear={() => onChange({ on: '' })} onChange={(d) => onChange({ on: d })} />
+        </div>
+      )}
+    </li>
   );
 }
 

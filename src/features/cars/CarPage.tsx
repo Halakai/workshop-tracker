@@ -58,8 +58,9 @@ import { StatusDrawer } from './StatusDrawer';
 import { PickReturnDrawer, ReturnToStockDrawer, UseOnCarDrawer } from './CarStockDrawers';
 import { CarHistory, CarParts } from './CarHistory';
 import { ValueDrawer } from './ValueDrawer';
+import { TakesCard } from './TakesCard';
 import { ENTRY_ICONS } from './entryIcons';
-import { dueSummary, useDue } from './due';
+import { dueKey, dueSummary, useDue } from './due';
 import { ENTRY_KINDS, type EntryKind } from '@/domain/carEntries';
 import { serviceTitle, useCarServices, type CarService } from './services';
 import { OwnerBadge, useOwnerPeople } from './owners';
@@ -130,6 +131,8 @@ function CarView({ car }: { car: Car }) {
   const [valueOpen, setValueOpen] = useState(false);
   const valued = keepsValue(car);
   const carDue = useDue().items.filter((d) => d.carId === car.id);
+  const [allDue, setAllDue] = useState(false);
+  const dueShown = carDue.filter((d) => d.state !== 'later').length + 3;
 
   const status = car.status as CarStatus;
   const settled = Boolean(car.settled_at);
@@ -271,13 +274,14 @@ function CarView({ car }: { car: Car }) {
           )}
         </div>
 
-        {/* what's due on it (R7-4), most urgent first */}
+        {/* what's due on it (R7-4; each item its own since P1), most urgent first: what's overdue or soon and the
+            next few, the rest a tap away */}
         {carDue.length > 0 && (
           <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
-            {carDue.map((d) => {
+            {carDue.slice(0, allDue ? undefined : dueShown).map((d) => {
               const DueIcon = ENTRY_ICONS[d.kind] ?? CalendarClock;
               return (
-                <li key={d.entryId}>
+                <li key={dueKey(d)}>
                   <Link to={`/cars/${car.id}/services/${d.entryId}`} className="flex items-center gap-3 px-4 py-2.5 text-sm active:bg-muted">
                     <DueIcon className={cn('size-4 shrink-0', d.state === 'overdue' ? 'text-destructive' : d.state === 'soon' ? 'text-warning' : 'text-muted-foreground')} />
                     <span className={cn('min-w-0 flex-1', d.state === 'overdue' && 'font-medium text-destructive')}>{dueSummary(d)}</span>
@@ -286,6 +290,13 @@ function CarView({ car }: { car: Car }) {
                 </li>
               );
             })}
+            {carDue.length > dueShown && (
+              <li>
+                <button type="button" className="w-full px-4 py-2.5 text-left text-sm text-muted-foreground active:bg-muted" onClick={() => setAllDue(!allDue)}>
+                  {allDue ? 'Fewer' : `${carDue.length - dueShown} more later`}
+                </button>
+              </li>
+            )}
           </ul>
         )}
 
@@ -722,6 +733,7 @@ function DocsTab({ car }: { car: Car }) {
   return (
     <>
       <ManualRow car={car} to={`/cars/${car.id}/manual`} />
+      <TakesCard car={car} />
       <PhotoSection entityType="car" entityId={car.id} albums />
       <AttachmentStrip entityType="car" entityId={car.id} kind="receipt" title="Papers & receipts" allowPdf />
       {car.owner_kind !== 'member' && <KeysCard target={{ carId: car.id }} subject={car.ref} />}
