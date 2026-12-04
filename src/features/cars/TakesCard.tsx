@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Droplet, ExternalLink, Globe, Lightbulb, Loader2, Plus, Send } from 'lucide-react';
+import { BookOpen, Droplet, ExternalLink, Globe, Lightbulb, Loader2, Plus, Search, Send } from 'lucide-react';
 import { FormDrawer } from '@/components/FormDrawer';
 import { SuffixInput } from '@/components/SuffixInput';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { partSummary } from '@/domain/carParts';
-import { carSheet, sheetText, takesText, type SheetRow } from '@/domain/carSheet';
+import { carSheet, lookupTopic, sheetText, takesText, type SheetRow } from '@/domain/carSheet';
+import { googleUrl, webQuery } from '@/domain/manualSearch';
 import { carTitle } from '@/domain/cars';
 import { formatDate } from '@/domain/dates';
 import { formatInteger, milliToInput, parseQuantity } from '@/domain/quantity';
@@ -216,6 +218,7 @@ export function TakesCard({ car }: { car: Car }) {
             car={car}
             row={editing}
             online={onlineOf(editing.name)}
+            engineCode={engineCode}
             fields={fieldsOf(editing.name)}
             written={(specs.data ?? []).some((s) => sameName(s.name, editing.name))}
             onDone={() => setEditing(null)}
@@ -414,7 +417,10 @@ function FindOnlineForm({ car, hadCode, startCode, codes, onDone }: { car: Car; 
           </div>
         )}
       </Field>
-      <FieldDescription>It takes a minute or two and costs about $0.30 to $1 (Claude with web search).</FieldDescription>
+      <FieldDescription>
+        It takes a minute or two and costs about $0.30 to $1 from the Claude account’s credit. Free instead: open an item and use Look it up (its repair manual
+        page or Google).
+      </FieldDescription>
       {error && <FieldError>{error}</FieldError>}
       <Button size="lg" disabled={start.isPending} onClick={() => void submit()}>
         {start.isPending ? <Loader2 className="animate-spin" /> : <Globe />}
@@ -425,7 +431,23 @@ function FindOnlineForm({ car, hadCode, startCode, codes, onDone }: { car: Car; 
 }
 
 /** Writes what the car takes of one item: its fields (not a visit's readings), how much and a note. */
-function SpecForm({ car, row, online, fields, written, onDone }: { car: Car; row: Row; online: Online | null; fields: ItemField[]; written: boolean; onDone: () => void }) {
+function SpecForm({
+  car,
+  row,
+  online,
+  engineCode,
+  fields,
+  written,
+  onDone,
+}: {
+  car: Car;
+  row: Row;
+  online: Online | null;
+  engineCode: string;
+  fields: ItemField[];
+  written: boolean;
+  onDone: () => void;
+}) {
   const save = useSaveCarSpec();
   const suggestionsOf = useDetailSuggestions();
   const asks = fields.length ? specFields(fields) : TEXT_FIELD;
@@ -466,8 +488,27 @@ function SpecForm({ car, row, online, fields, written, onDone }: { car: Car; row
     }
   };
 
+  // free: the item in the car's repair manual, and a Google search for exactly this car and item
+  const topic = lookupTopic(row.name);
+  const web = webQuery(car, [engineCode, topic.web].filter(Boolean).join(' '));
+
   return (
     <FieldGroup>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground">Look it up:</span>
+        {car.make && car.model && (
+          <Button asChild variant="outline" size="sm">
+            <Link to={`/cars/${car.id}/manual?q=${encodeURIComponent(topic.manual)}`}>
+              <BookOpen /> Repair manual
+            </Link>
+          </Button>
+        )}
+        <Button asChild variant="outline" size="sm">
+          <a href={googleUrl(web)} target="_blank" rel="noreferrer noopener">
+            <Search /> Google
+          </a>
+        </Button>
+      </div>
       {foundAt !== null && (
         <FieldDescription className="flex items-start gap-1.5">
           <Globe className="mt-0.5 size-3.5 shrink-0" />

@@ -124,6 +124,43 @@ export function carSheet<C extends SheetCar>(args: {
   }).filter((s) => s.rows.length > 0);
 }
 
+/**
+ * What to look up for an item (free, by hand): words for a Google search and for a search in the car's repair manual
+ * (workshop-manuals.com uses the makers' English words, e.g. VW's "dust and pollen filter").
+ */
+const TOPICS: Record<string, { web: string; manual: string }> = {
+  'engine code': { web: 'engine code', manual: 'engine code' },
+  'engine oil': { web: 'engine oil capacity specification', manual: 'oil capacity' },
+  'oil filter': { web: 'oil filter part number', manual: 'oil filter' },
+  'air filter': { web: 'air filter part number', manual: 'air filter' },
+  'cabin filter': { web: 'cabin filter part number', manual: 'dust and pollen filter' },
+  'fuel filter': { web: 'fuel filter part number', manual: 'fuel filter' },
+  'spark plugs': { web: 'spark plugs part number gap', manual: 'spark plugs' },
+  'glow plugs': { web: 'glow plugs part number', manual: 'glow plugs' },
+  'brake fluid': { web: 'brake fluid type capacity', manual: 'brake fluid' },
+  coolant: { web: 'coolant type capacity', manual: 'coolant' },
+  gearbox: { web: 'gearbox code', manual: 'gearbox code' },
+  'gearbox oil': { web: 'gearbox oil capacity specification', manual: 'gear oil' },
+  'gearbox filter': { web: 'automatic gearbox filter', manual: 'gearbox filter' },
+  'timing belt kit': { web: 'timing belt kit part number', manual: 'timing belt' },
+  'water pump': { web: 'water pump part number', manual: 'water pump' },
+  'auxiliary belt': { web: 'auxiliary belt size part number', manual: 'ribbed belt' },
+  'power steering fluid': { web: 'power steering fluid type', manual: 'power steering fluid' },
+  'brake pads front': { web: 'front brake pads part number', manual: 'front brake pads' },
+  'brake pads rear': { web: 'rear brake pads part number', manual: 'rear brake pads' },
+  'brake discs front': { web: 'front brake disc size minimum thickness', manual: 'front brake disc' },
+  'brake discs rear': { web: 'rear brake disc size minimum thickness', manual: 'rear brake disc' },
+  'wiper blades': { web: 'wiper blade sizes', manual: 'wiper blades' },
+  refrigerant: { web: 'AC refrigerant type amount', manual: 'refrigerant' },
+  battery: { web: 'battery size Ah', manual: 'battery' },
+  bulbs: { web: 'bulb types list', manual: 'bulbs' },
+  wheels: { web: 'tyre size pressure wheel bolt torque', manual: 'tyre pressure' },
+};
+
+export function lookupTopic(name: string): { web: string; manual: string } {
+  return TOPICS[name.trim().toLowerCase()] ?? { web: name.trim(), manual: name.trim() };
+}
+
 /** "5W-30 · VW 507.00 · Castrol · 4.3 L" */
 export function takesText(t: Takes): string {
   return [t.summary, t.qty !== null && formatQuantity(toMilli(t.qty), t.unit ?? '×')].filter(Boolean).join(' · ');

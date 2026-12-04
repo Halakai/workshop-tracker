@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alike, carSheet, makeFamily, sameEngine, sameModel, sectionOf, sheetText } from './carSheet';
+import { alike, carSheet, lookupTopic, makeFamily, sameEngine, sameModel, sectionOf, sheetText } from './carSheet';
 import type { Takes } from './serviceItems';
 
 const car = (id: string, make: string, model: string, generation: string | null, engine: string | null, fuel: string | null = 'Diesel') => ({ id, make, model, generation, engine, fuel });
@@ -46,6 +46,12 @@ describe('cars alike', () => {
     // a gearbox goes with the engine too
     expect(alike('gearbox', golf, golfPetrol)).toBe(false);
     expect(alike('engine', golf, golf)).toBe(false);
+  });
+
+  it('knows what to look up for an item', () => {
+    expect(lookupTopic('Engine oil')).toEqual({ web: 'engine oil capacity specification', manual: 'oil capacity' });
+    expect(lookupTopic(' cabin filter ').manual).toBe('dust and pollen filter');
+    expect(lookupTopic('Clutch kit')).toEqual({ web: 'Clutch kit', manual: 'Clutch kit' });
   });
 
   it('reads sections', () => {
