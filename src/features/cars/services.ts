@@ -83,9 +83,13 @@ export function useDetailSuggestions() {
     queryKey: ['entry-details'],
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from('car_service_lines').select('name, details').eq('kind', 'item').neq('details', '{}');
-      if (error) throw error;
-      return data;
+      const [entries, specs] = await Promise.all([
+        supabase.from('car_service_lines').select('name, details').eq('kind', 'item').neq('details', '{}'),
+        supabase.from('car_specs').select('name, details'),
+      ]);
+      if (entries.error) throw entries.error;
+      if (specs.error) throw specs.error;
+      return [...entries.data, ...specs.data];
     },
   });
   return useMemo(() => {
@@ -99,6 +103,62 @@ export function useDetailSuggestions() {
     }
     return (item: string, key: string) => [...(map.get(`${item.trim().toLowerCase()}|${key}`) ?? [])].sort((a, b) => a.localeCompare(b));
   }, [lines.data]);
+}
+
+/** What a car takes written on the car, without an entry (docs/PLAN.md §15, P1b). */
+export function useCarSpecs(carId: string | undefined) {
+  return useQuery({
+    queryKey: ['car-specs', carId ?? ''],
+    enabled: Boolean(carId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from('car_specs').select('*').eq('car_id', carId!);
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+export type CarSpec = Tables<'car_specs'>;
+
+/** Every car's item lines and written values: what our other cars like this one took. */
+export function useAllTakes(enabled = true) {
+  return useQuery({
+    queryKey: ['all-takes'],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const [entries, specs] = await Promise.all([
+        supabase.from('car_services').select('car_id, performed_on, created_at, mileage_km, lines:car_service_lines(kind, name, detail, details, qty, unit)'),
+        supabase.from('car_specs').select('*'),
+      ]);
+      if (entries.error) throw entries.error;
+      if (specs.error) throw specs.error;
+      return { entries: entries.data, specs: specs.data };
+    },
+  });
+}
+
+/** Writes what a car takes on the car; with nothing left in it, the car's entries show again. */
+export function useSaveCarSpec() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (args: { carId: string; name: string; details: Details; qty: number | null; unit: string | null; note: string | null }) => {
+      const { error } = await supabase.rpc('save_car_spec', {
+        p_car_id: args.carId,
+        p_name: args.name,
+        p_details: args.details,
+        p_qty: args.qty as number,
+        p_unit: args.unit as string,
+        p_note: args.note as string,
+      });
+      if (error) throw error;
+    },
+    onSettled: (_data, _error, args) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['car-specs', args.carId] }),
+        queryClient.invalidateQueries({ queryKey: ['all-takes'] }),
+        queryClient.invalidateQueries({ queryKey: ['entry-details'] }),
+      ]),
+  });
 }
 
 /** Earlier entries' prices by line name: each line starts with last time's price. */
@@ -293,6 +353,7 @@ function useInvalidate() {
       queryClient.invalidateQueries({ queryKey: ['items'] }),
       queryClient.invalidateQueries({ queryKey: ['entry-prices'] }),
       queryClient.invalidateQueries({ queryKey: ['entry-details'] }),
+      queryClient.invalidateQueries({ queryKey: ['all-takes'] }),
       queryClient.invalidateQueries({ queryKey: ['car-service-garages'] }),
       queryClient.invalidateQueries({ queryKey: ['due-entries'] }),
     ]);

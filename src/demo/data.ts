@@ -359,36 +359,80 @@ const car_service_lines: Row[] = [
   entryLine(car_services[6], { kind: 'item', name: 'Coolant', detail: 'G12+ · to -30 °C', details: { spec: 'G12+', protects_c: '-30' }, qty: 6, unit: 'L', source: 'bought', price_cents: 2400, sort_order: 3, next_due_on: day(700 - 1826) }),
   entryLine(car_services[6], { kind: 'item', name: 'Brake fluid', detail: 'DOT 4', details: { spec: 'DOT 4' }, qty: 1, unit: 'L', source: 'bought', price_cents: 1200, sort_order: 4, next_due_on: day(700 - 730) }),
 ];
-// the checklist as the P1 migration makes it: fields, how often it's due, which engines (docs/PLAN.md §15)
+// the checklist as the P1 and P1b migrations make it: fields, how often it's due, which engines, where it is on the
+// car's sheet, sheet-only items (docs/PLAN.md §15)
 const fBrand = { key: 'brand', label: 'Brand', type: 'text' };
 const fPart = { key: 'part_no', label: 'Part no.', type: 'text' };
 const brandPart = [fBrand, fPart];
-const measured = (label: string) => [fBrand, fPart, { key: 'before_mm', label, type: 'number', unit: 'mm', short: 'before' }];
+const measured = (label: string) => [fBrand, fPart, { key: 'before_mm', label, type: 'number', unit: 'mm', short: 'before', measured: true }];
+const discFields = [
+  fBrand,
+  fPart,
+  { key: 'size', label: 'Size', type: 'text', placeholder: 'e.g. 288 × 25 mm' },
+  { key: 'min_mm', label: 'Minimum', type: 'number', unit: 'mm', short: 'min' },
+  { key: 'before_mm', label: 'Measured before', type: 'number', unit: 'mm', short: 'before', measured: true },
+];
+type ChecklistSeed = readonly [string, string | null, readonly object[], number | null, number | null, string | null, string, number, boolean?];
 const service_items: Row[] = (
   [
-    ['Engine oil', 'L', [{ key: 'viscosity', label: 'Viscosity', type: 'text', options: ['0W-20', '0W-30', '5W-30', '5W-40', '10W-40', '15W-40'] }, { key: 'norm', label: 'Norm', type: 'text', placeholder: 'e.g. VW 507.00' }, fBrand], 15000, 12, null],
-    ['Oil filter', null, brandPart, null, null, null],
-    ['Air filter', null, brandPart, 30000, 24, null],
-    ['Cabin filter', null, brandPart, null, 12, null],
-    ['Fuel filter', null, brandPart, 30000, 24, null],
-    ['Spark plugs', null, brandPart, 60000, 48, 'petrol'],
-    ['Glow plugs', null, brandPart, null, null, 'diesel'],
-    ['Brake fluid', 'L', [{ key: 'spec', label: 'Spec', type: 'choice', options: ['DOT 4', 'DOT 4 LV', 'DOT 5.1'] }, { key: 'water_pct', label: 'Water before', type: 'number', unit: '%', short: 'water' }], null, 24, null],
-    ['Coolant', 'L', [{ key: 'spec', label: 'Type', type: 'text', options: ['G11', 'G12', 'G12+', 'G12++', 'G13'] }, { key: 'protects_c', label: 'Protects to', type: 'number', unit: '°C', short: 'to' }], null, 60, null],
-    ['Gearbox oil', 'L', [{ key: 'spec', label: 'Spec', type: 'text', options: ['75W-80', '75W-90', 'ATF', 'DSG'] }, fBrand], 60000, null, null],
-    ['Gearbox filter', null, brandPart, null, null, null],
-    ['Timing belt kit', null, brandPart, 120000, 60, null],
-    ['Water pump', null, brandPart, null, null, null],
-    ['Auxiliary belt', null, brandPart, null, null, null],
-    ['Brake pads front', null, measured('Left before'), null, null, null],
-    ['Brake pads rear', null, measured('Left before'), null, null, null],
-    ['Brake discs front', null, measured('Measured before'), null, null, null],
-    ['Brake discs rear', null, measured('Measured before'), null, null, null],
-    ['Wiper blades', null, brandPart, null, null, null],
-    ['Refrigerant', 'g', [{ key: 'type', label: 'Type', type: 'choice', options: ['R134a', 'R1234yf'] }, { key: 'leaks', label: 'Leak test', type: 'choice', options: ['No leaks', 'Leaking'] }], null, 24, null],
-    ['Battery', null, [fBrand, { key: 'ah', label: 'Capacity', type: 'number', unit: 'Ah' }, { key: 'cca', label: 'Cold cranking', type: 'number', unit: 'A' }], null, null, null],
-  ] as const
-).map(([name, unit, fields, interval_km, interval_months, only_fuel], i) => ({
+    ['Engine code', null, [{ key: 'code', label: 'Code', type: 'text', placeholder: 'e.g. BXE' }], null, null, null, 'engine', 5, false],
+    ['Engine oil', 'L', [{ key: 'viscosity', label: 'Viscosity', type: 'text', options: ['0W-20', '0W-30', '5W-30', '5W-40', '10W-40', '15W-40'] }, { key: 'norm', label: 'Norm', type: 'text', placeholder: 'e.g. VW 507.00' }, fBrand], 15000, 12, null, 'engine', 10],
+    ['Oil filter', null, brandPart, null, null, null, 'engine', 20],
+    ['Air filter', null, brandPart, 30000, 24, null, 'engine', 30],
+    ['Cabin filter', null, brandPart, null, 12, null, 'cooling', 40],
+    ['Fuel filter', null, brandPart, 30000, 24, null, 'engine', 50],
+    ['Spark plugs', null, brandPart, 60000, 48, 'petrol', 'engine', 60],
+    ['Glow plugs', null, brandPart, null, null, 'diesel', 'engine', 70],
+    ['Brake fluid', 'L', [{ key: 'spec', label: 'Spec', type: 'choice', options: ['DOT 4', 'DOT 4 LV', 'DOT 5.1'] }, { key: 'water_pct', label: 'Water before', type: 'number', unit: '%', short: 'water', measured: true }], null, 24, null, 'brakes', 80],
+    ['Coolant', 'L', [{ key: 'spec', label: 'Type', type: 'text', options: ['G11', 'G12', 'G12+', 'G12++', 'G13'] }, { key: 'protects_c', label: 'Protects to', type: 'number', unit: '°C', short: 'to', measured: true }], null, 60, null, 'cooling', 90],
+    ['Gearbox', null, [{ key: 'type', label: 'Type', type: 'text', options: ['Manual 5-speed', 'Manual 6-speed', 'Automatic', 'DSG 6', 'DSG 7', 'CVT'] }, { key: 'code', label: 'Code', type: 'text', placeholder: 'e.g. JCR' }], null, null, null, 'gearbox', 95, false],
+    ['Gearbox oil', 'L', [{ key: 'spec', label: 'Spec', type: 'text', options: ['75W-80', '75W-90', 'ATF', 'DSG'] }, fBrand], 60000, null, null, 'gearbox', 100],
+    ['Gearbox filter', null, brandPart, null, null, null, 'gearbox', 105],
+    ['Timing belt kit', null, brandPart, 120000, 60, null, 'engine', 110],
+    ['Water pump', null, brandPart, null, null, null, 'engine', 120],
+    ['Auxiliary belt', null, brandPart, null, null, null, 'engine', 130],
+    ['Power steering fluid', 'L', [{ key: 'spec', label: 'Spec', type: 'text', options: ['ATF Dexron III', 'CHF 11S'] }, fBrand], null, null, null, 'other', 135],
+    ['Brake pads front', null, measured('Left before'), null, null, null, 'brakes', 140],
+    ['Brake pads rear', null, measured('Left before'), null, null, null, 'brakes', 150],
+    ['Brake discs front', null, discFields, null, null, null, 'brakes', 160],
+    ['Brake discs rear', null, discFields, null, null, null, 'brakes', 170],
+    ['Wiper blades', null, brandPart, null, null, null, 'other', 180],
+    ['Refrigerant', 'g', [{ key: 'type', label: 'Type', type: 'choice', options: ['R134a', 'R1234yf'] }, { key: 'leaks', label: 'Leak test', type: 'choice', options: ['No leaks', 'Leaking'], measured: true }], null, 24, null, 'cooling', 185],
+    ['Battery', null, [fBrand, { key: 'ah', label: 'Capacity', type: 'number', unit: 'Ah' }, { key: 'cca', label: 'Cold cranking', type: 'number', unit: 'A' }], null, null, null, 'electrical', 190],
+    [
+      'Bulbs',
+      null,
+      [
+        { key: 'low_beam', label: 'Low beam', type: 'text', options: ['H1', 'H4', 'H7', 'D1S', 'D3S'], short: 'low' },
+        { key: 'high_beam', label: 'High beam', type: 'text', options: ['H1', 'H7', 'H9'], short: 'high' },
+        { key: 'fog', label: 'Fog lights', type: 'text', options: ['H8', 'H11', 'HB4'], short: 'fog' },
+        { key: 'indicators', label: 'Indicators', type: 'text', options: ['PY21W', 'WY21W', 'P21W'], short: 'indicators' },
+      ],
+      null,
+      null,
+      null,
+      'electrical',
+      200,
+      false,
+    ],
+    [
+      'Wheels',
+      null,
+      [
+        { key: 'tyre_size', label: 'Tyre size', type: 'text', placeholder: 'e.g. 205/55 R16' },
+        { key: 'pressure_front', label: 'Pressure front', type: 'number', unit: 'bar', short: 'front' },
+        { key: 'pressure_rear', label: 'Pressure rear', type: 'number', unit: 'bar', short: 'rear' },
+        { key: 'bolt_torque', label: 'Wheel bolts', type: 'number', unit: 'Nm', short: 'bolts' },
+      ],
+      null,
+      null,
+      null,
+      'other',
+      210,
+      false,
+    ],
+  ] as ChecklistSeed[]
+).map(([name, unit, fields, interval_km, interval_months, only_fuel, section, sort_order, on_services = true]) => ({
   id: id(),
   name,
   unit,
@@ -396,9 +440,30 @@ const service_items: Row[] = (
   interval_km,
   interval_months,
   only_fuel,
-  sort_order: (i + 1) * 10,
+  section,
+  on_services,
+  sort_order,
   ...stamps(200),
 }));
+// what's written on the cars themselves ("What this car takes"): your Astra's wheels and bulbs, the Passat's oil
+const spec = (c: Row, ago: number, name: string, details: Row, extra: Row = {}): Row => ({
+  id: id(),
+  car_id: c.id,
+  name,
+  details,
+  qty: null,
+  unit: null,
+  note: null,
+  ...stamps(ago),
+  ...extra,
+});
+const car_specs: Row[] = [
+  spec(astra, 20, 'Engine code', { code: 'Z19DTL' }),
+  spec(astra, 20, 'Wheels', { tyre_size: '205/55 R16', pressure_front: '2.2', pressure_rear: '2.0', bolt_torque: '110' }),
+  spec(astra, 20, 'Bulbs', { low_beam: 'H7', high_beam: 'H1', indicators: 'PY21W' }),
+  spec(passat, 180, 'Engine oil', { viscosity: '5W-40', norm: 'VW 505.01' }, { qty: 4.3, unit: 'L', note: 'Check the level cold' }),
+  spec(passat, 180, 'Brake discs front', { brand: 'ATE', size: '288 × 25 mm', min_mm: '22' }),
+];
 // what each kind of service ticks
 const TEMPLATES: Record<string, string[]> = {
   'Small service': ['Engine oil', 'Oil filter'],
@@ -541,6 +606,7 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   car_services,
   car_parts,
   car_service_lines,
+  car_specs,
   service_items,
   service_type_items,
   // 4 L of oil from workshop stock into the Astra's small service (charged to you)

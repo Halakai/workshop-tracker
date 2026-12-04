@@ -32,6 +32,7 @@ import {
 } from './EntryDrawers';
 import { useServiceItems, useServiceTypeItems, useServiceTypes, type ServiceItem, type ServiceType } from '@/features/cars/services';
 import { intervalText, ServiceItemDrawer, ServiceTypeDrawer } from './ServiceListDrawers';
+import { sectionLabel } from '@/domain/carSheet';
 import { AddBrandDrawer } from './AddBrandDrawer';
 import { AddSupplierDrawer, EditSupplierDrawer } from './SupplierDrawers';
 import { EditWorkTypeDrawer } from './WorkTypeDrawer';
@@ -238,6 +239,8 @@ export function ListsPage() {
               key={i.id}
               title={i.name}
               subtitle={[
+                sectionLabel(i.section),
+                !i.on_services && 'only on the car sheet',
                 i.unit && `in ${i.unit}`,
                 i.only_fuel && `${i.only_fuel} only`,
                 intervalText(i),

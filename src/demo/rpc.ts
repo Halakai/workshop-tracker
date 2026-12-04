@@ -380,8 +380,27 @@ function saveCarServiceOnce(a: Row): string {
   return String(s.id);
 }
 
+/** P1b: what a car takes, written on the car, like save_car_spec(): replaced, or gone when nothing is left. */
+function saveCarSpec(a: Row): string | null {
+  if (!byId('cars', a.p_car_id)) throw new Error('Car not found');
+  const name = String(a.p_name ?? '').trim();
+  if (!name) throw new Error('What does it take?');
+  const details = detailsOf(a.p_details);
+  const note = text(a.p_note);
+  const qty = a.p_qty == null ? null : Number(a.p_qty);
+  const rows = table('car_specs');
+  const had = rows.find((r) => r.car_id === a.p_car_id && String(r.name).toLowerCase() === name.toLowerCase());
+  if (!Object.keys(details).length && qty === null && !note) {
+    if (had) demoDelete('car_specs', [had]);
+    return null;
+  }
+  const values = { name, details, qty, unit: text(a.p_unit), note };
+  return String((had ? demoUpdate('car_specs', had, values) : demoInsert('car_specs', { car_id: a.p_car_id, ...values })).id);
+}
+
 export const DEMO_RPC: Record<string, (args: Row) => unknown> = {
   save_car_service: saveCarService,
+  save_car_spec: saveCarSpec,
   add_service_stock_line: (a) => {
     const m = byId('stock_movements', a.p_movement_id);
     if (!m) throw new Error('Those parts weren’t used on this car');
