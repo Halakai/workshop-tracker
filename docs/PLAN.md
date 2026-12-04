@@ -909,3 +909,24 @@ types of fluid …". The card becomes the car's sheet:
 - **Share:** the whole sheet as text, e.g. to send to a parts shop.
 - **DB:** `service_items.section`, `on_services`; `car_specs` (members on cars they can see; written by
   `save_car_spec()`, which replaces the row or clears it when nothing is left).
+
+### Find online (P1c, asked 04.12.2026)
+
+The user asked that "What this car takes" search the internet and fill itself in ("if it needs something added by hand,
+like the engine code, to be certain, that is okay"). Choices (04.12.2026): a paid Claude API web search (the user makes
+the key) over a free "look it up" link; Opus 5.5 over Sonnet 5.5.
+
+- **Find online** on the card: the engine code first (optional, it makes the answers surer), then the Edge Function
+  `spec-lookup` runs Claude (`claude-opus-5-5`, web search + web fetch, server-side fallback on a refusal) for a
+  minute or two in the background; the card follows `spec_lookups` every 3 s.
+- **Sent:** make, model, generation, year, engine, fuel, engine code, and the checklist items with their fields (not
+  the readings). Never the plate, VIN or owner.
+- **Checked before it counts** (`supabase/functions/spec-lookup/lookup.ts`): only our items and their fields, numbers
+  as numbers, choices from the list, and a source on a site the search actually read; anything else is dropped.
+- **Written:** values it is sure of go on the sheet (`car_specs.found_online`, `source_url`) only where the car knows
+  nothing yet: no person's value, no entry line that says what it took (`save_found_specs()`). Unsure ones show as
+  "check it"; where the web disagrees with what the car knows, "Online says" shows next to it. Saving a found value
+  in its form makes it the person's.
+- **Limits:** one running search per car, 40 a month in all (`SPEC_LOOKUP_MONTHLY_LIMIT`), 135 s per search (the
+  function's 150 s limit). Each search records its tokens, searches and cost (list prices), shown on the card.
+- **Demo:** Find online answers after 5 s with made-up values that say so.

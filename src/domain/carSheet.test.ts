@@ -19,6 +19,7 @@ const takes = (name: string, summary: string, on = '2026-01-01', values: Partial
   km: null,
   written: false,
   note: null,
+  foundAt: null,
   ...values,
 });
 

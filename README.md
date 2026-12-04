@@ -214,6 +214,24 @@ opens the exact page of the factory manual. The **Manuals** tile on Home does th
 - The matching is in `src/domain/manuals.ts`, the search, the Croatian words and the jobs in
   `src/domain/manualSearch.ts`.
 
+## Find online (what a car takes)
+
+A car's **Photos & docs → What this car takes** lists every oil, fluid, filter and part in sections. **Find online**
+searches the internet for the ones the car doesn't know yet (Claude with web search, a minute or two, about $0.30 to
+$1 a car):
+
+- **It sends only** make, model, generation, year, engine, fuel and the engine code; no plate, VIN or owner. Adding the
+  engine code first makes the answers surer; without it, the search lists the codes the car could have.
+- **It fills in what it's sure of**, each value marked *Found online* with a link to its page. What it isn't sure of
+  (it depends on the gearbox, sources disagree) shows as *check it*. It never changes what a person or a service
+  entered; where the internet says something else, *Online says* appears next to it. Saving a found value makes it
+  yours.
+- **Limits:** one search at a time per car, 40 a month in all (`SPEC_LOOKUP_MONTHLY_LIMIT`). Each search's cost is
+  shown on the card. ultimatespecs.com (its terms forbid using its data) and lemon-manuals are never read.
+- **How:** the Edge Function `spec-lookup` asks `claude-opus-5-5` with web search and web fetch, checks the answer
+  (only our items and fields, only from pages it actually read) in `supabase/functions/spec-lookup/lookup.ts`, and
+  writes through `save_found_specs()`. It needs the `ANTHROPIC_API_KEY` secret: *One-time setup → 6. Find online*.
+
 ## Customer keys
 
 People outside the team see a job, a car or the website on their phone, without an account (docs/PLAN.md §11).
@@ -312,6 +330,8 @@ It shows:
 | Supabase secret key (`sb_secret_…`) | inside Supabase only; Edge Functions get it automatically | **yes** | Edge Functions |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Supabase → Edge Functions → Secrets (see *Google Drive*) | **yes** | the `files` function |
 | `FILE_URL_SIGNING_SECRET` | Supabase → Edge Functions → Secrets (already set, random) | **yes** | signs the view links |
+| `ANTHROPIC_API_KEY` | Supabase → Edge Functions → Secrets (see *Find online*) | **yes** | the `spec-lookup` function |
+| `SPEC_LOOKUP_MONTHLY_LIMIT` | Supabase → Edge Functions → Secrets (optional, default 40) | no | the `spec-lookup` function |
 
 Never commit `.env.local`, and never put a secret key into a `VITE_*` variable: everything in `VITE_*` ends up in
 the browser.
@@ -423,6 +443,16 @@ The setup it needs:
 
    (`FILE_URL_SIGNING_SECRET` is already set.)
 8. In the app: **More → Workshop settings → Test Drive connection** should say *Connected*.
+
+### 6. Find online (Claude API key)
+
+1. Open https://console.anthropic.com and sign up (or sign in).
+2. **Billing** (Plans & billing) → add a card and buy credit; the smallest amount is enough for many cars. Optionally set
+   a monthly spend limit there too.
+3. **API keys** → **Create key**, name it `workshop-tracker` → copy it (it's shown only once; it starts `sk-ant-`).
+4. Supabase dashboard → project `workshop-tracker` → **Edge Functions** → **Secrets** → **Add new secret**: name
+   `ANTHROPIC_API_KEY`, value the key → **Save**.
+5. In the app: a car → **Photos & docs** → **Find online** → **Search**. The card shows what it cost.
 
 ## Local development
 

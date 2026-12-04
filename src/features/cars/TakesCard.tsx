@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Droplet, Lightbulb, Loader2, Plus, Send } from 'lucide-react';
+import { Droplet, ExternalLink, Globe, Lightbulb, Loader2, Plus, Send } from 'lucide-react';
 import { FormDrawer } from '@/components/FormDrawer';
 import { SuffixInput } from '@/components/SuffixInput';
 import { Button } from '@/components/ui/button';
@@ -12,21 +13,52 @@ import { carSheet, sheetText, takesText, type SheetRow } from '@/domain/carSheet
 import { carTitle } from '@/domain/cars';
 import { formatDate } from '@/domain/dates';
 import { formatInteger, milliToInput, parseQuantity } from '@/domain/quantity';
-import { carTakes, cleanDetails, sameName, specFields, type Details, type ItemField, type Takes } from '@/domain/serviceItems';
+import { carTakes, cleanDetails, parseDetails, sameName, specFields, type Details, type ItemField, type Takes } from '@/domain/serviceItems';
 import { syncErrorMessage } from '@/lib/errors';
 import { useCars, type Car } from './api';
 import { FieldCells } from './ItemFields';
-import { useAllTakes, useCarParts, useCarServices, useCarSpecs, useDetailSuggestions, useSaveCarSpec, useServiceItems } from './services';
+import {
+  lookupRunning,
+  useAllTakes,
+  useCarParts,
+  useCarServices,
+  useCarSpecs,
+  useDetailSuggestions,
+  useSaveCarSpec,
+  useServiceItems,
+  useSpecLookups,
+  useStartSpecLookup,
+  type SpecLookup,
+} from './services';
 
 /** A part the checklist doesn't know (a repair's clutch kit): one box for what it is. */
 const TEXT_FIELD: ItemField[] = [{ key: 'text', label: 'Brand, spec or part no.', type: 'text' }];
 
 type Row = SheetRow<Car>;
 
+/** What the last search found for an item: as the sheet would show it, whether it was sure, and its note. */
+interface Online {
+  takes: Takes;
+  sure: boolean;
+  note: string | null;
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+};
+
+/** The engine code written on the car's sheet. */
+const codeOf = (takes: Takes | null | undefined) => takes?.details.code ?? '';
+
 /**
- * What this car takes (docs/PLAN.md §15, P1 + P1b): every checklist item in its section, from the car's entries or
- * written on the car, the tyres on it, and for what isn't known yet what our other cars like it took. A row opens
- * its form; what's saved there starts the next service too.
+ * What this car takes (docs/PLAN.md §15, P1 + P1b + P1c): every checklist item in its section, from the car's
+ * entries, written on the car or found online, the tyres on it, and for what isn't known yet what the last search
+ * wasn't sure of or what our other cars like it took. A row opens its form; what's saved there starts the next
+ * service too.
  */
 export function TakesCard({ car }: { car: Car }) {
   const services = useCarServices(car.id);
@@ -35,11 +67,13 @@ export function TakesCard({ car }: { car: Car }) {
   const parts = useCarParts(car.owner_kind === 'customer' ? undefined : car.id);
   const cars = useCars().data;
   const all = useAllTakes().data;
+  const lookups = useSpecLookups(car.id).data ?? [];
   const [editing, setEditing] = useState<Row | null>(null);
+  const [finding, setFinding] = useState<{ code: string } | null>(null);
 
   const fieldsOf = (name: string) => checklist?.find((c) => sameName(c.name, name))?.itemFields ?? [];
-  const sheet = useMemo(() => {
-    if (!checklist) return [];
+  const { sheet, takes } = useMemo(() => {
+    if (!checklist) return { sheet: [], takes: [] };
     const fieldsOf = (name: string) => checklist.find((c) => sameName(c.name, name))?.itemFields ?? [];
     const order = checklist.map((c) => c.name);
     const takes = carTakes(services.data ?? [], fieldsOf, order, specs.data ?? []);
@@ -56,14 +90,48 @@ export function TakesCard({ car }: { car: Car }) {
         ),
       }))
       .filter((o) => o.takes.length > 0);
-    return carSheet({ car, items: checklist, takes, others });
+    return { sheet: carSheet({ car, items: checklist, takes, others }), takes };
   }, [checklist, services.data, specs.data, cars, all, car]);
+
+  // the newest search, and what it found for each item
+  const latest = lookups[0] ?? null;
+  const lastDone = lookups.find((l) => l.status === 'done') ?? null;
+  const online = useMemo(() => {
+    const map = new Map<string, Online>();
+    if (!lastDone || !checklist) return map;
+    const rows = Array.isArray(lastDone.found) ? (lastDone.found as Record<string, unknown>[]) : [];
+    for (const r of rows) {
+      const name = String(r.name ?? '');
+      const [t] = carTakes([], (n) => checklist.find((c) => sameName(c.name, n))?.itemFields ?? [], [], [
+        { name, details: r.details, qty: (r.qty as number | null) ?? null, unit: (r.unit as string | null) ?? null, note: null, updated_at: lastDone.created_at, found_online: true, source_url: String(r.source_url ?? '') },
+      ]);
+      if (t) map.set(name.toLowerCase(), { takes: t, sure: r.sure === true, note: typeof r.note === 'string' ? r.note : null });
+    }
+    return map;
+  }, [lastDone, checklist]);
+  const onlineOf = (name: string) => online.get(name.toLowerCase()) ?? null;
+
+  // a search that just finished: its values are on the sheet now
+  const queryClient = useQueryClient();
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    const running = latest ? lookupRunning(latest) : false;
+    if (wasRunning.current && !running && latest) {
+      void queryClient.invalidateQueries({ queryKey: ['car-specs', car.id] });
+      void queryClient.invalidateQueries({ queryKey: ['all-takes'] });
+      void queryClient.invalidateQueries({ queryKey: ['entry-details'] });
+      if (latest.status === 'done') toast.success(latest.filled.length ? `Found online: ${latest.filled.length} filled in` : 'Searched online: nothing new to fill in');
+      else toast.error('Couldn’t search online');
+    }
+    wasRunning.current = running;
+  }, [latest, car.id, queryClient]);
 
   const tyres = (parts.data ?? []).find((p) => p.kind === 'tyres' && p.state === 'fitted');
   const tyresText = tyres ? [tyres.name, partSummary(tyres.kind, tyres.details), tyres.brand?.name].filter(Boolean).join(' · ') : null;
   if (!checklist) return null;
 
   const known = sheet.reduce((n, s) => n + s.rows.filter((r) => r.takes).length, 0);
+  const engineCode = codeOf(takes.find((t) => sameName(t.name, 'Engine code')));
   const title = [carTitle(car), car.engine, car.plate].filter(Boolean).join(' · ');
   const send = async () => {
     const text = sheetText(title, sheet, tyresText ? [`Tyres on it: ${tyresText}`] : []);
@@ -85,21 +153,27 @@ export function TakesCard({ car }: { car: Car }) {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
+      <CardHeader className="flex flex-row items-center justify-between gap-1">
         <CardTitle className="flex items-center gap-2 text-base">
           <Droplet className="size-4 text-muted-foreground" /> What this car takes
         </CardTitle>
-        {known > 0 && (
-          <Button variant="ghost" size="sm" className="-my-1" onClick={() => void send()}>
-            <Send /> Send
+        <div className="-my-1 flex shrink-0 items-center">
+          <Button variant="ghost" size="sm" disabled={latest ? lookupRunning(latest) : false} onClick={() => setFinding({ code: engineCode })}>
+            <Globe /> Find online
           </Button>
-        )}
+          {known > 0 && (
+            <Button variant="ghost" size="icon" className="size-8" aria-label="Send the list" onClick={() => void send()}>
+              <Send />
+            </Button>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {known === 0 && <p className="text-sm text-muted-foreground">Nothing yet. Tap what you know, or it fills in from the services.</p>}
+        {latest && <LookupStatus lookup={latest} engineCode={engineCode} onSearch={(code) => setFinding({ code })} />}
+        {known === 0 && !latest && <p className="text-sm text-muted-foreground">Nothing yet. Tap what you know, let it find it online, or it fills in from the services.</p>}
         {sheet.map((s) => {
-          const shown = s.rows.filter((r) => r.takes || r.like);
-          const unknown = s.rows.filter((r) => !r.takes && !r.like);
+          const shown = s.rows.filter((r) => r.takes || r.like || onlineOf(r.name));
+          const unknown = s.rows.filter((r) => !r.takes && !r.like && !onlineOf(r.name));
           return (
             <section key={s.section} className="flex flex-col">
               <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{s.label}</h3>
@@ -110,13 +184,16 @@ export function TakesCard({ car }: { car: Car }) {
                     <span className="break-words">{tyresText}</span>
                   </li>
                 )}
-                {shown.map((r) => (
-                  <li key={r.name}>
-                    <button type="button" className="flex w-full flex-col py-2 text-left" onClick={() => setEditing(r)}>
-                      {r.takes ? <Known row={r} takes={r.takes} /> : <Like row={r} />}
-                    </button>
-                  </li>
-                ))}
+                {shown.map((r) => {
+                  const found = onlineOf(r.name);
+                  return (
+                    <li key={r.name}>
+                      <button type="button" className="flex w-full flex-col py-2 text-left" onClick={() => setEditing(r)}>
+                        {r.takes ? <Known row={r} takes={r.takes} online={found} /> : found ? <Unsure row={r} online={found} /> : <Like row={r} />}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
               {unknown.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -138,18 +215,87 @@ export function TakesCard({ car }: { car: Car }) {
             key={editing.name}
             car={car}
             row={editing}
+            online={onlineOf(editing.name)}
             fields={fieldsOf(editing.name)}
             written={(specs.data ?? []).some((s) => sameName(s.name, editing.name))}
             onDone={() => setEditing(null)}
           />
         )}
       </FormDrawer>
+      <FormDrawer open={finding !== null} onOpenChange={(o) => !o && setFinding(null)} title="Find online" description="Searches the internet for what this car takes.">
+        {finding && <FindOnlineForm car={car} hadCode={engineCode} startCode={finding.code} codes={lastDone?.codes ?? []} onDone={() => setFinding(null)} />}
+      </FormDrawer>
     </Card>
   );
 }
 
-function Known({ row, takes }: { row: Row; takes: Takes }) {
+/** The newest search: running, what it did, or why it failed. */
+function LookupStatus({ lookup, engineCode, onSearch }: { lookup: SpecLookup; engineCode: string; onSearch: (code: string) => void }) {
+  if (lookupRunning(lookup)) {
+    return (
+      <p className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+        <Loader2 className="size-4 shrink-0 animate-spin" /> Searching online. It takes a minute or two; you can leave this page.
+      </p>
+    );
+  }
+  if (lookup.status !== 'done') {
+    return (
+      <div className="flex flex-col gap-1 rounded-lg bg-muted px-3 py-2 text-sm">
+        <span>Couldn’t search online: {lookup.status === 'running' ? 'it didn’t finish.' : (lookup.message ?? 'it failed.')}</span>
+        <Button variant="outline" size="sm" className="self-start" onClick={() => onSearch(engineCode)}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  // what it wasn't sure of and couldn't fill: shown as "check it"
+  const found = Array.isArray(lookup.found) ? (lookup.found as { name?: unknown; sure?: unknown }[]) : [];
+  const toCheck = found.filter((r) => r.sure !== true && !lookup.filled.includes(String(r.name))).length;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg bg-muted px-3 py-2 text-sm">
+      <span>
+        Searched online {formatDate(lookup.created_at.slice(0, 10))}
+        {lookup.engine_code ? ` for ${lookup.engine_code}` : ''}: {lookup.filled.length} filled in
+        {toCheck > 0 ? `, ${toCheck} to check` : ''}
+        {lookup.cost_usd != null ? ` · cost $${Number(lookup.cost_usd).toFixed(2)}` : ''}
+      </span>
+      {lookup.message && <span className="text-xs text-muted-foreground">{lookup.message}</span>}
+      {lookup.codes.length > 0 && !engineCode && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">It depends on the engine code. Which is it?</span>
+          {lookup.codes.map((c) => (
+            <Button key={c} variant="outline" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => onSearch(c)}>
+              {c}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Source({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline underline-offset-2" onClick={(e) => e.stopPropagation()}>
+      {hostOf(url)} <ExternalLink className="size-3" />
+    </a>
+  );
+}
+
+/**
+ * Whether the internet says something else than the car knows: a field both have with another value, or another
+ * amount (more than 5% apart). A field only one of them has isn't a disagreement (the web rarely knows the brand).
+ */
+function disagrees(online: Takes, own: Takes): boolean {
+  if (Object.keys(own.details).length === 0) return Boolean(online.summary && own.summary && online.summary.toLowerCase() !== own.summary.toLowerCase());
+  const other = Object.entries(online.details).some(([k, v]) => own.details[k] && own.details[k].trim().toLowerCase() !== v.trim().toLowerCase());
+  const amount = online.qty !== null && own.qty !== null && Math.abs(online.qty - own.qty) > 0.05 * Math.max(online.qty, own.qty);
+  return other || amount;
+}
+
+function Known({ row, takes, online }: { row: Row; takes: Takes; online: Online | null }) {
   const amount = takesText({ ...takes, summary: null });
+  const differs = online && takes.foundAt === null && disagrees(online.takes, takes) ? online : null;
   return (
     <>
       <div className="flex items-baseline justify-between gap-3">
@@ -158,8 +304,49 @@ function Known({ row, takes }: { row: Row; takes: Takes }) {
       </div>
       {takes.summary && <span className="break-words">{takes.summary}</span>}
       {takes.note && <span className="break-words text-muted-foreground italic">{takes.note}</span>}
-      <span className="text-xs text-muted-foreground">
-        {takes.written ? `Written ${formatDate(takes.on)}` : [formatDate(takes.on), takes.km != null && `${formatInteger(takes.km)} km`].filter(Boolean).join(' · ')}
+      <span className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+        {takes.foundAt !== null ? (
+          <>
+            <Globe className="size-3" /> Found online {formatDate(takes.on)}
+            {takes.foundAt && (
+              <>
+                {' · '}
+                <Source url={takes.foundAt} />
+              </>
+            )}
+          </>
+        ) : takes.written ? (
+          `Written ${formatDate(takes.on)}`
+        ) : (
+          [formatDate(takes.on), takes.km != null && `${formatInteger(takes.km)} km`].filter(Boolean).join(' · ')
+        )}
+      </span>
+      {differs && (
+        <span className="mt-0.5 flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Globe className="mt-0.5 size-3 shrink-0" />
+          <span className="break-words">
+            Online says: {takesText(differs.takes)} · <Source url={differs.takes.foundAt!} />
+          </span>
+        </span>
+      )}
+    </>
+  );
+}
+
+/** What the search found but wasn't sure of (or the car knew otherwise once): to check and save by hand. */
+function Unsure({ row, online }: { row: Row; online: Online }) {
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="font-medium">{row.name}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">check it</span>
+      </div>
+      <span className="flex items-start gap-1.5 text-muted-foreground">
+        <Globe className="mt-0.5 size-3.5 shrink-0" />
+        <span className="break-words">
+          Online says: {takesText(online.takes)}
+          {online.note ? ` (${online.note})` : ''} · <Source url={online.takes.foundAt!} />
+        </span>
       </span>
     </>
   );
@@ -183,22 +370,78 @@ function Like({ row }: { row: Row }) {
   );
 }
 
+/** Starts a search, with the engine code first: the answers often depend on it. */
+function FindOnlineForm({ car, hadCode, startCode, codes, onDone }: { car: Car; hadCode: string; startCode: string; codes: string[]; onDone: () => void }) {
+  const start = useStartSpecLookup();
+  const [code, setCode] = useState(startCode);
+  const [error, setError] = useState<string | null>(null);
+  const about = [carTitle(car), car.engine, car.fuel].filter(Boolean).join(' · ');
+
+  const submit = async () => {
+    setError(null);
+    if (code.trim().length > 40) return setError('The engine code: at most 40 letters');
+    try {
+      await start.mutateAsync({ carId: car.id, engineCode: code, hadCode });
+      toast.success('Searching online. It takes a minute or two.');
+      onDone();
+    } catch (e) {
+      setError(syncErrorMessage(e));
+    }
+  };
+
+  return (
+    <FieldGroup>
+      <FieldDescription>
+        It fills in what this car doesn’t know yet, each with a link to the page it came from. What you or a service entered stays as it is; where the internet
+        says something else, it shows next to it.
+      </FieldDescription>
+      <p className="rounded-lg bg-muted px-3 py-2 text-sm">
+        {about}
+        <span className="block text-xs text-muted-foreground">Only this and the engine code are sent: no plate, VIN or owner.</span>
+      </p>
+      {!car.engine && <FieldDescription>Add the engine on the car first (Edit) for answers that fit.</FieldDescription>}
+      <Field>
+        <FieldLabel htmlFor="find-code">Engine code (makes it surer)</FieldLabel>
+        <Input id="find-code" placeholder="e.g. ASZ" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+        <FieldDescription>On the engine, on the data sticker in the service book or in the spare-wheel well.</FieldDescription>
+        {codes.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {codes.map((c) => (
+              <Button key={c} type="button" variant="outline" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => setCode(c)}>
+                {c}
+              </Button>
+            ))}
+          </div>
+        )}
+      </Field>
+      <FieldDescription>It takes a minute or two and costs about $0.30 to $1 (Claude with web search).</FieldDescription>
+      {error && <FieldError>{error}</FieldError>}
+      <Button size="lg" disabled={start.isPending} onClick={() => void submit()}>
+        {start.isPending ? <Loader2 className="animate-spin" /> : <Globe />}
+        Search
+      </Button>
+    </FieldGroup>
+  );
+}
+
 /** Writes what the car takes of one item: its fields (not a visit's readings), how much and a note. */
-function SpecForm({ car, row, fields, written, onDone }: { car: Car; row: Row; fields: ItemField[]; written: boolean; onDone: () => void }) {
+function SpecForm({ car, row, online, fields, written, onDone }: { car: Car; row: Row; online: Online | null; fields: ItemField[]; written: boolean; onDone: () => void }) {
   const save = useSaveCarSpec();
   const suggestionsOf = useDetailSuggestions();
   const asks = fields.length ? specFields(fields) : TEXT_FIELD;
-  // starts with what the car takes, else what the car like it took
-  const start = row.takes ?? row.like?.takes ?? null;
+  // starts with what the car takes, else what the search found, else what the car like it took
+  const fromOnline = !row.takes && online ? online : null;
+  const start = row.takes ?? fromOnline?.takes ?? row.like?.takes ?? null;
   const [values, setValues] = useState<Details>(() => {
     if (!start) return {};
     if (!fields.length) return start.summary ? { text: start.summary } : {};
-    return { ...start.details };
+    return { ...parseDetails(start.details) };
   });
   const unit = row.unit ?? start?.unit ?? null;
   const [qty, setQty] = useState(start?.qty != null ? String(start.qty) : '');
   const [note, setNote] = useState(row.takes?.note ?? '');
   const [error, setError] = useState<string | null>(null);
+  const foundAt = row.takes?.foundAt ?? fromOnline?.takes.foundAt ?? null;
 
   const submit = async (clear = false) => {
     setError(null);
@@ -225,7 +468,16 @@ function SpecForm({ car, row, fields, written, onDone }: { car: Car; row: Row; f
 
   return (
     <FieldGroup>
-      {!row.takes && row.like && (
+      {foundAt !== null && (
+        <FieldDescription className="flex items-start gap-1.5">
+          <Globe className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            Found online{foundAt && <> at <Source url={foundAt} /></>}
+            {fromOnline?.note ? ` (${fromOnline.note})` : ''}. Check it fits this car; saving makes it yours.
+          </span>
+        </FieldDescription>
+      )}
+      {!row.takes && !fromOnline && row.like && (
         <FieldDescription className="flex items-start gap-1.5">
           <Lightbulb className="mt-0.5 size-3.5 shrink-0" />
           <span>

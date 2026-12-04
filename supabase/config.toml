@@ -428,3 +428,7 @@ verify_jwt = false
 # The index of repair manuals; checks the caller itself.
 [functions.manuals]
 verify_jwt = false
+
+# "Find online": looks up what a car takes with Claude web search; checks the caller itself.
+[functions.spec-lookup]
+verify_jwt = false
