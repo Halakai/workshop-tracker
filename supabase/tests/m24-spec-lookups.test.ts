@@ -91,11 +91,10 @@ describe('the searches', () => {
   it('are read by members who can see the car, and written by the function only', async () => {
     const mine = await car(true);
     const shared = await car();
-    const { error } = await service.from('spec_lookups').insert([
-      { car_id: mine.id, model: 'claude-opus-5-5', created_by: ownerId },
-      { car_id: shared.id, model: 'claude-opus-5-5', status: 'done', found: [{ name: 'Coolant' }], filled: ['Coolant'], cost_usd: 0.42, created_by: ownerId },
-    ]);
-    expect(error).toBeNull();
+    // one at a time: rows with different columns in one insert get nulls for the missing ones
+    expect((await service.from('spec_lookups').insert({ car_id: mine.id, model: 'claude-opus-5-5', created_by: ownerId })).error).toBeNull();
+    const done = { car_id: shared.id, model: 'claude-opus-5-5', status: 'done', found: [{ name: 'Coolant' }], filled: ['Coolant'], cost_usd: 0.42, created_by: ownerId };
+    expect((await service.from('spec_lookups').insert(done)).error).toBeNull();
     expect((await asOwner.from('spec_lookups').select('status').eq('car_id', mine.id)).data).toEqual([{ status: 'running' }]);
     expect((await asOther.from('spec_lookups').select('status').eq('car_id', mine.id)).data).toEqual([]);
     expect((await asOther.from('spec_lookups').select('status, filled').eq('car_id', shared.id)).data).toEqual([{ status: 'done', filled: ['Coolant'] }]);
