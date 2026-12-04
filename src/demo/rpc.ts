@@ -398,6 +398,60 @@ function saveCarSpec(a: Row): string | null {
   return String((had ? demoUpdate('car_specs', had, values) : demoInsert('car_specs', { car_id: a.p_car_id, ...values })).id);
 }
 
+/** What the demo's "Find online" answers: made up, and it says so (the real search reads the web: P1c). */
+const DEMO_FOUND: Row[] = [
+  { name: 'Engine oil', details: { viscosity: '5W-40', norm: 'VW 505.01' }, qty: 4.3, unit: 'L', note: null, sure: true },
+  { name: 'Coolant', details: { spec: 'G12' }, qty: 6, unit: 'L', note: null, sure: true },
+  { name: 'Brake fluid', details: { spec: 'DOT 4' }, qty: 1, unit: 'L', note: null, sure: true },
+  { name: 'Gearbox oil', details: { spec: '75W-90' }, qty: 2, unit: 'L', note: 'Depends on the gearbox code', sure: false },
+  { name: 'Bulbs', details: { low_beam: 'H7', high_beam: 'H1', indicators: 'PY21W' }, qty: null, unit: null, note: null, sure: true },
+  { name: 'Wheels', details: { tyre_size: '195/65 R15', pressure_front: '2.0', pressure_rear: '2.0', bolt_torque: '120' }, qty: null, unit: null, note: null, sure: true },
+  { name: 'Battery', details: { ah: '72', cca: '680' }, qty: null, unit: null, note: 'Bigger with air conditioning', sure: false },
+].map((r) => ({ ...r, source_url: 'https://example.com/demo-source' }));
+
+/** Like save_found_specs(): only what the car doesn't know yet (or found before). */
+function saveFoundSpecs(carId: unknown, rows: Row[]): string[] {
+  const filled: string[] = [];
+  const entries = table('car_services').filter((s) => s.car_id === carId);
+  for (const r of rows) {
+    const name = String(r.name);
+    const same = (x: Row) => String(x.name).trim().toLowerCase() === name.toLowerCase();
+    const had = table('car_specs').find((s) => s.car_id === carId && same(s));
+    if (had && !had.found_online) continue;
+    const said = table('car_service_lines').some(
+      (l) => entries.some((e) => e.id === l.service_id) && l.kind === 'item' && same(l) && (Object.keys((l.details as Row) ?? {}).length > 0 || text(l.detail) || l.qty != null),
+    );
+    if (said) continue;
+    const values = { details: r.details, qty: r.qty, unit: r.unit, note: r.note, source_url: r.source_url, found_online: true };
+    if (had) demoUpdate('car_specs', had, values);
+    else demoInsert('car_specs', { car_id: carId, name, ...values });
+    filled.push(name);
+  }
+  return filled;
+}
+
+/** The spec-lookup function in the demo: "searches" for 5 seconds, then fills in made-up values. */
+export function demoSpecLookup(body: Row): Row {
+  const car = byId('cars', body.car_id);
+  if (!car) throw new Error('Car not found');
+  const code = table('car_specs').find((s) => s.car_id === car.id && String(s.name).toLowerCase() === 'engine code');
+  const engineCode = text((code?.details as Row | undefined)?.code);
+  const lookup = demoInsert('spec_lookups', { car_id: car.id, status: 'running', engine_code: engineCode, model: 'demo', found: [], filled: [], codes: [], message: null });
+  setTimeout(() => {
+    const filled = saveFoundSpecs(car.id, DEMO_FOUND.filter((r) => r.sure));
+    demoUpdate('spec_lookups', lookup, {
+      status: 'done',
+      found: DEMO_FOUND,
+      filled,
+      codes: engineCode ? [] : ['DEMO-1', 'DEMO-2'],
+      message: 'Demo: these values are made up. The real search reads the web and links each value to its page.',
+      cost_usd: 0,
+      finished_at: new Date().toISOString(),
+    });
+  }, 5000);
+  return { id: lookup.id };
+}
+
 export const DEMO_RPC: Record<string, (args: Row) => unknown> = {
   save_car_service: saveCarService,
   save_car_spec: saveCarSpec,

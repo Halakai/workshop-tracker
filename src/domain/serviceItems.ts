@@ -169,6 +169,9 @@ export interface TakesSpec {
   unit: string | null;
   note: string | null;
   updated_at: string;
+  /** found by "Find online" (P1c), with the page it came from */
+  found_online?: boolean;
+  source_url?: string | null;
 }
 
 export interface Takes {
@@ -186,6 +189,8 @@ export interface Takes {
   written: boolean;
   /** the note written on the car (kept when a newer entry says what it took) */
   note: string | null;
+  /** found online, not written by a person: the page it came from */
+  foundAt: string | null;
 }
 
 /** An item's fields without the readings taken at a visit. */
@@ -218,14 +223,15 @@ export function carTakes(
     qty: number | string | null;
     unit: string | null;
     written: boolean;
+    foundAt: string | null;
   }
   const sources: Source[] = [
     ...entries.flatMap((e) =>
       e.lines
         .filter((l) => l.kind === 'item')
-        .map((l): Source => ({ date: e.performed_on, stamp: e.created_at, km: e.mileage_km, name: l.name, details: l.details, text: l.detail, qty: l.qty, unit: l.unit, written: false })),
+        .map((l): Source => ({ date: e.performed_on, stamp: e.created_at, km: e.mileage_km, name: l.name, details: l.details, text: l.detail, qty: l.qty, unit: l.unit, written: false, foundAt: null })),
     ),
-    ...specs.map((s): Source => ({ date: s.updated_at.slice(0, 10), stamp: s.updated_at, km: null, name: s.name, details: s.details, text: null, qty: s.qty, unit: s.unit, written: true })),
+    ...specs.map((s): Source => ({ date: s.updated_at.slice(0, 10), stamp: s.updated_at, km: null, name: s.name, details: s.details, text: null, qty: s.qty, unit: s.unit, written: true, foundAt: s.found_online ? (s.source_url ?? '') : null })),
   ];
   sources.sort((a, b) => (a.date === b.date ? b.stamp.localeCompare(a.stamp) : b.date.localeCompare(a.date)));
   const notes = new Map(specs.filter((s) => s.note?.trim()).map((s) => [s.name.trim().toLowerCase(), s.note!.trim()]));
@@ -241,7 +247,7 @@ export function carTakes(
     const summary = Object.keys(details).length ? detailSummary(specFields(fields), details) : Object.keys(all).length ? null : s.text?.trim() || null;
     const note = notes.get(key) ?? null;
     if (!summary && qty === null && !(s.written && note)) continue;
-    seen.set(key, { name: s.name.trim(), details, summary, qty, unit: s.unit, on: s.date, km: s.km, written: s.written, note });
+    seen.set(key, { name: s.name.trim(), details, summary, qty, unit: s.unit, on: s.date, km: s.km, written: s.written, note, foundAt: s.foundAt });
   }
   // a note written on the car, under a newer entry's line or on its own
   for (const [key, note] of notes) {

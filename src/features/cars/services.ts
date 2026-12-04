@@ -2,6 +2,7 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { errorMessage } from '@/lib/errors';
 import type { Json, Tables, TablesInsert, TablesUpdate } from '@/lib/database.types';
 import { entryTitle, entryTotal, pricesByName } from '@/domain/carEntries';
 import { parseDetails, parseFields, type Details } from '@/domain/serviceItems';
@@ -157,6 +158,46 @@ export function useSaveCarSpec() {
         queryClient.invalidateQueries({ queryKey: ['car-specs', args.carId] }),
         queryClient.invalidateQueries({ queryKey: ['all-takes'] }),
         queryClient.invalidateQueries({ queryKey: ['entry-details'] }),
+      ]),
+  });
+}
+
+/** A search still running (one that says so after 5 minutes was cut off). */
+export const lookupRunning = (l: { status: string; created_at: string }) => l.status === 'running' && Date.now() - Date.parse(l.created_at) < 5 * 60_000;
+
+/** "Find online" searches of a car (docs/PLAN.md §15, P1c), newest first; followed every 3 s while one runs. */
+export function useSpecLookups(carId: string | undefined) {
+  return useQuery({
+    queryKey: ['spec-lookups', carId ?? ''],
+    enabled: Boolean(carId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from('spec_lookups').select('*').eq('car_id', carId!).order('created_at', { ascending: false }).limit(5);
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: (query) => (query.state.data?.[0] && lookupRunning(query.state.data[0]) ? 3000 : false),
+  });
+}
+export type SpecLookup = Tables<'spec_lookups'>;
+
+/** Starts a search: the engine code typed in goes on the sheet first (it makes the answers surer). */
+export function useStartSpecLookup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (args: { carId: string; engineCode: string; hadCode: string }) => {
+      const code = args.engineCode.trim().toUpperCase();
+      if (code !== args.hadCode.trim().toUpperCase()) {
+        const { error } = await supabase.rpc('save_car_spec', { p_car_id: args.carId, p_name: 'Engine code', p_details: code ? { code } : {} });
+        if (error) throw error;
+      }
+      const { data, error } = await supabase.functions.invoke('spec-lookup', { body: { car_id: args.carId } });
+      if (error) throw new Error(await errorMessage(error));
+      return data as { id: string };
+    },
+    onSettled: (_data, _error, args) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['spec-lookups', args.carId] }),
+        queryClient.invalidateQueries({ queryKey: ['car-specs', args.carId] }),
       ]),
   });
 }

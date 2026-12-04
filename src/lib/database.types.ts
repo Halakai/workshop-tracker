@@ -1046,10 +1046,12 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           details: NonNullable<Json>;
+          found_online: boolean;
           id: string;
           name: string;
           note: string | null;
           qty: number | null;
+          source_url: string | null;
           unit: string | null;
           updated_at: string;
           updated_by: string | null;
@@ -1060,10 +1062,12 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           details?: NonNullable<Json>;
+          found_online?: boolean;
           id?: string;
           name: string;
           note?: string | null;
           qty?: number | null;
+          source_url?: string | null;
           unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
@@ -1073,10 +1077,12 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           details?: NonNullable<Json>;
+          found_online?: boolean;
           id?: string;
           name?: string;
           note?: string | null;
           qty?: number | null;
+          source_url?: string | null;
           unit?: string | null;
           updated_at?: string;
           updated_by?: string | null;
@@ -2303,6 +2309,86 @@ export type Database = {
           {
             foreignKeyName: "settlements_updated_by_fkey";
             columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      spec_lookups: {
+        Row: {
+          car_id: string;
+          codes: string[];
+          cost_usd: number | null;
+          created_at: string;
+          created_by: string | null;
+          engine_code: string | null;
+          filled: string[];
+          finished_at: string | null;
+          found: NonNullable<Json>;
+          id: string;
+          input_tokens: number | null;
+          message: string | null;
+          model: string;
+          output_tokens: number | null;
+          searches: number | null;
+          status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          car_id: string;
+          codes?: string[];
+          cost_usd?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          engine_code?: string | null;
+          filled?: string[];
+          finished_at?: string | null;
+          found?: NonNullable<Json>;
+          id?: string;
+          input_tokens?: number | null;
+          message?: string | null;
+          model: string;
+          output_tokens?: number | null;
+          searches?: number | null;
+          status?: string;
+        };
+        Update: {
+          car_id?: string;
+          codes?: string[];
+          cost_usd?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          engine_code?: string | null;
+          filled?: string[];
+          finished_at?: string | null;
+          found?: NonNullable<Json>;
+          id?: string;
+          input_tokens?: number | null;
+          message?: string | null;
+          model?: string;
+          output_tokens?: number | null;
+          searches?: number | null;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "spec_lookups_car_id_fkey";
+            columns: ["car_id"];
+            isOneToOne: false;
+            referencedRelation: "car_summaries";
+            referencedColumns: ["car_id"];
+          },
+          {
+            foreignKeyName: "spec_lookups_car_id_fkey";
+            columns: ["car_id"];
+            isOneToOne: false;
+            referencedRelation: "cars";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "spec_lookups_created_by_fkey";
+            columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
@@ -3571,6 +3657,10 @@ export type Database = {
           p_unit?: string;
         };
         Returns: string;
+      };
+      save_found_specs: {
+        Args: { p_car_id: string; p_rows: Json; p_user_id: string };
+        Returns: string[];
       };
       save_job_bought_line: {
         Args: {

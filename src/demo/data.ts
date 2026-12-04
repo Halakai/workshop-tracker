@@ -607,6 +607,7 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   car_parts,
   car_service_lines,
   car_specs,
+  spec_lookups: [] as Row[],
   service_items,
   service_type_items,
   // 4 L of oil from workshop stock into the Astra's small service (charged to you)
