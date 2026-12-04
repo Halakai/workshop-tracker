@@ -49,7 +49,12 @@ async function start(req: Request, userId: string): Promise<Response> {
   const month = new Date();
   month.setUTCDate(1);
   month.setUTCHours(0, 0, 0, 0);
-  const { count: thisMonth } = await admin.from('spec_lookups').select('id', { count: 'exact', head: true }).gte('created_at', month.toISOString());
+  // searches that failed without costing anything (no credit, a wrong key) don't count
+  const { count: thisMonth } = await admin
+    .from('spec_lookups')
+    .select('id', { count: 'exact', head: true })
+    .gte('created_at', month.toISOString())
+    .or('status.neq.failed,cost_usd.gt.0');
   if ((thisMonth ?? 0) >= MONTHLY_LIMIT) throw new HttpError(429, `This month’s ${MONTHLY_LIMIT} searches are used up.`);
 
   const { data: code } = await admin.from('car_specs').select('details').eq('car_id', carId).ilike('name', 'engine code').maybeSingle();
@@ -79,12 +84,24 @@ async function run(apiKey: string, lookupId: string, userId: string, car: Lookup
       .eq('id', lookupId);
   } catch (e) {
     console.error(e);
-    const message = e instanceof Anthropic.AuthenticationError ? 'The API key isn’t accepted.' : e instanceof Anthropic.RateLimitError ? 'Too many searches right now. Try again in a minute.' : e instanceof Error ? e.message : 'The search failed.';
     await admin
       .from('spec_lookups')
-      .update({ status: 'failed', message: message.slice(0, 2000), finished_at: new Date().toISOString(), ...addUp(usages) })
+      .update({ status: 'failed', message: failure(e).slice(0, 2000), finished_at: new Date().toISOString(), ...addUp(usages) })
       .eq('id', lookupId);
   }
+}
+
+/** A sentence for the card from what went wrong (an API error's JSON is no help there). */
+function failure(e: unknown): string {
+  if (e instanceof Anthropic.AuthenticationError) return 'The API key isn’t accepted. Check ANTHROPIC_API_KEY in Supabase.';
+  if (e instanceof Anthropic.RateLimitError) return 'Too many searches right now. Try again in a minute.';
+  if (e instanceof Anthropic.APIError) {
+    const text = (e.error as { error?: { message?: string } } | undefined)?.error?.message ?? '';
+    if (/credit balance/i.test(text)) return 'The Claude account has no credit left: add some at console.anthropic.com → Plans & Billing, then try again.';
+    if (e.status === 529 || (e.status ?? 0) >= 500) return 'Claude is busy right now. Try again in a few minutes.';
+    return text || `The search failed (${e.status ?? 'no answer'}).`;
+  }
+  return e instanceof Error ? e.message : 'The search failed.';
 }
 
 async function search(apiKey: string, car: LookupCar, engineCode: string | null, items: LookupItem[], usages: Usage[]) {
