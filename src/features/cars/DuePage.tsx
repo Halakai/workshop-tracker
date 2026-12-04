@@ -7,7 +7,7 @@ import { carTitle } from '@/domain/cars';
 import type { DueState } from '@/domain/due';
 import { cn } from '@/lib/utils';
 import { ENTRY_ICONS } from './entryIcons';
-import { dueSummary, useDue, type CarDue } from './due';
+import { dueKey, dueSummary, useDue, type CarDue } from './due';
 
 const GROUPS: { state: DueState; title: string; empty?: string }[] = [
   { state: 'overdue', title: 'Overdue' },
@@ -38,7 +38,7 @@ export function DuePage() {
               </h2>
               <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
                 {list.map((i) => (
-                  <DueRow key={i.entryId} item={i} />
+                  <DueRow key={dueKey(i)} item={i} />
                 ))}
               </ul>
             </section>

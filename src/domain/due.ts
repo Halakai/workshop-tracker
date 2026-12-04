@@ -1,5 +1,8 @@
-// What's due next on our cars (docs/PLAN.md §14, R7-4): the newest entry of each kind says when the next one is
-// due — a service at a mileage and/or a date, the next tyre swap; an inspection or insurance when it stops being valid.
+// What's due next on our cars (docs/PLAN.md §14 R7-4, §15 P1). The newest entry of each kind says when the next one
+// is due: an inspection or insurance when it stops being valid, the next tyre swap. Services are due per item: the
+// newest line of an item on a car (engine oil, timing belt kit, brake fluid …), whatever kind of entry it came in,
+// says when that item is due next, so a timing belt doesn't replace the oil change. A service's own reminder (from
+// before items had theirs) still counts until a newer service comes.
 //   overdue  the day has passed or the mileage is reached
 //   soon     within 30 days or 1 000 km
 //   later    the rest
@@ -10,6 +13,13 @@ export const SOON_KM = 1000;
 
 export type DueState = 'overdue' | 'soon' | 'later';
 
+export interface DueLine {
+  kind: string;
+  name: string;
+  next_due_on: string | null;
+  next_due_km: number | null;
+}
+
 export interface DueSource {
   id: string;
   car_id: string;
@@ -19,12 +29,15 @@ export interface DueSource {
   valid_until: string | null;
   next_due_on: string | null;
   next_due_km: number | null;
+  lines?: readonly DueLine[] | null;
 }
 
 export interface DueItem {
   carId: string;
   entryId: string;
   kind: EntryKind;
+  /** the checklist item it's about ("Engine oil"), or null for a whole entry */
+  item: string | null;
   date: string | null;
   km: number | null;
   daysLeft: number | null;
@@ -39,19 +52,30 @@ export function daysBetween(fromIso: string, toIso: string): number {
   return dayNumber(toIso) - dayNumber(fromIso);
 }
 
-/** The newest entry of each kind of each car, and what it says is due. */
+const newer = (a: DueSource, b: DueSource) => a.performed_on > b.performed_on || (a.performed_on === b.performed_on && a.created_at > b.created_at);
+const itemKey = (name: string) => name.trim().toLowerCase();
+
+/** The newest entry of each kind of each car and the newest line of each item, and what they say is due. */
 export function dueItems(entries: readonly DueSource[], currentKm: ReadonlyMap<string, number | null>, today: string): DueItem[] {
   const newest = new Map<string, DueSource>();
+  const newestLine = new Map<string, { entry: DueSource; line: DueLine }>();
   for (const e of entries) {
     const key = `${e.car_id}|${e.kind}`;
     const seen = newest.get(key);
-    if (!seen || e.performed_on > seen.performed_on || (e.performed_on === seen.performed_on && e.created_at > seen.created_at)) newest.set(key, e);
+    if (!seen || newer(e, seen)) newest.set(key, e);
+    for (const line of e.lines ?? []) {
+      if (line.kind !== 'item') continue;
+      const lineKey = `${e.car_id}|${itemKey(line.name)}`;
+      const had = newestLine.get(lineKey);
+      const hasDue = line.next_due_on != null || line.next_due_km != null;
+      // the same item twice on one entry: the one with a reminder
+      if (!had || newer(e, had.entry) || (had.entry === e && hasDue)) newestLine.set(lineKey, { entry: e, line });
+    }
   }
+
   const items: DueItem[] = [];
-  for (const e of newest.values()) {
-    const date = e.kind === 'inspection' || e.kind === 'insurance' ? e.valid_until : e.next_due_on;
-    const km = e.next_due_km;
-    if (!date && km == null) continue;
+  const add = (e: DueSource, kind: EntryKind, item: string | null, date: string | null, km: number | null) => {
+    if (!date && km == null) return;
     const daysLeft = date ? daysBetween(today, date) : null;
     const now = currentKm.get(e.car_id) ?? null;
     const kmLeft = km != null && now != null ? km - now : null;
@@ -61,8 +85,14 @@ export function dueItems(entries: readonly DueSource[], currentKm: ReadonlyMap<s
         : (daysLeft !== null && daysLeft <= SOON_DAYS) || (kmLeft !== null && kmLeft <= SOON_KM)
           ? 'soon'
           : 'later';
-    items.push({ carId: e.car_id, entryId: e.id, kind: e.kind as EntryKind, date, km, daysLeft, kmLeft, state });
+    items.push({ carId: e.car_id, entryId: e.id, kind, item, date, km, daysLeft, kmLeft, state });
+  };
+  for (const e of newest.values()) {
+    const date = e.kind === 'inspection' || e.kind === 'insurance' ? e.valid_until : e.next_due_on;
+    add(e, e.kind as EntryKind, null, date, e.next_due_km);
   }
+  for (const { entry, line } of newestLine.values()) add(entry, 'service', line.name, line.next_due_on, line.next_due_km);
+
   const rank: Record<DueState, number> = { overdue: 0, soon: 1, later: 2 };
   // most urgent first: by state, then by the days (a mileage-only reminder after the dated ones)
   return items.sort((a, b) => rank[a.state] - rank[b.state] || (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity) || (a.kmLeft ?? Infinity) - (b.kmLeft ?? Infinity));
@@ -85,21 +115,44 @@ export function nextSwapDate(seasonOn: string | null | undefined, fromIso: strin
   return null;
 }
 
-/** Where a new service's reminder starts: the car's last interval, else 15 000 km and a year. */
-export function nextServiceDefaults(args: {
-  date: string;
-  km: number | null;
-  /** the car's previous service with a reminder, to keep its interval */
-  previous?: { performed_on: string; mileage_km: number | null; next_due_on: string | null; next_due_km: number | null } | null;
-}): { date: string; km: number | null } {
-  const p = args.previous;
-  const kmStep = p && p.next_due_km != null && p.mileage_km != null && p.next_due_km > p.mileage_km ? p.next_due_km - p.mileage_km : 15000;
-  const months = p && p.next_due_on ? Math.round(daysBetween(p.performed_on, p.next_due_on) / 30.44) : 12;
-  const date = months === 12 || months <= 0 ? addYears(args.date) : addMonths(args.date, months);
-  return { date, km: args.km != null ? args.km + kmStep : null };
+export interface PreviousDue {
+  performed_on: string;
+  mileage_km: number | null;
+  next_due_on: string | null;
+  next_due_km: number | null;
 }
 
-function addMonths(iso: string, months: number): string {
+/**
+ * When an item is due next: as far as it was the last time on this car (its own interval, kept as it was: a
+ * reminder at a mileage only stays at a mileage only), else the checklist's interval; null when neither says.
+ */
+export function nextDueDefaults(args: {
+  date: string;
+  km: number | null;
+  intervalKm?: number | null;
+  intervalMonths?: number | null;
+  previous?: PreviousDue | null;
+}): { date: string | null; km: number | null } | null {
+  const p = args.previous;
+  let kmStep: number | null;
+  let months: number | null;
+  if (p && (p.next_due_on || p.next_due_km != null)) {
+    kmStep = p.next_due_km != null && p.mileage_km != null && p.next_due_km > p.mileage_km ? p.next_due_km - p.mileage_km : null;
+    months = p.next_due_on ? Math.round(daysBetween(p.performed_on, p.next_due_on) / 30.44) : null;
+    // a reminder at a mileage whose start wasn't known: the checklist's step
+    if (kmStep === null && p.next_due_km != null) kmStep = args.intervalKm ?? null;
+  } else {
+    kmStep = args.intervalKm ?? null;
+    months = args.intervalMonths ?? null;
+  }
+  if (months !== null && months <= 0) months = null;
+  const date = months === null ? null : months % 12 === 0 ? addYears(args.date, months / 12) : addMonths(args.date, months);
+  const km = kmStep !== null && args.km != null ? args.km + kmStep : null;
+  if (date === null && km === null) return null;
+  return { date, km };
+}
+
+export function addMonths(iso: string, months: number): string {
   const [y, m, d] = iso.split('-').map(Number);
   const total = y * 12 + (m - 1) + months;
   const ny = Math.floor(total / 12);

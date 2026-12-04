@@ -783,9 +783,12 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           detail: string | null;
+          details: Json;
           id: string;
           kind: string;
           name: string;
+          next_due_km: number | null;
+          next_due_on: string | null;
           price_cents: number | null;
           qty: number | null;
           service_id: string;
@@ -801,9 +804,12 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           detail?: string | null;
+          details?: Json;
           id?: string;
           kind: string;
           name: string;
+          next_due_km?: number | null;
+          next_due_on?: string | null;
           price_cents?: number | null;
           qty?: number | null;
           service_id: string;
@@ -818,9 +824,12 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           detail?: string | null;
+          details?: Json;
           id?: string;
           kind?: string;
           name?: string;
+          next_due_km?: number | null;
+          next_due_on?: string | null;
           price_cents?: number | null;
           qty?: number | null;
           service_id?: string;
@@ -1916,8 +1925,12 @@ export type Database = {
         Row: {
           created_at: string;
           created_by: string | null;
+          fields: Json;
           id: string;
+          interval_km: number | null;
+          interval_months: number | null;
           name: string;
+          only_fuel: string | null;
           sort_order: number;
           unit: string | null;
           updated_at: string;
@@ -1927,8 +1940,12 @@ export type Database = {
         Insert: {
           created_at?: string;
           created_by?: string | null;
+          fields?: Json;
           id?: string;
+          interval_km?: number | null;
+          interval_months?: number | null;
           name: string;
+          only_fuel?: string | null;
           sort_order?: number;
           unit?: string | null;
           updated_at?: string;
@@ -1937,8 +1954,12 @@ export type Database = {
         Update: {
           created_at?: string;
           created_by?: string | null;
+          fields?: Json;
           id?: string;
+          interval_km?: number | null;
+          interval_months?: number | null;
           name?: string;
+          only_fuel?: string | null;
           sort_order?: number;
           unit?: string | null;
           updated_at?: string;
@@ -1957,6 +1978,50 @@ export type Database = {
             columns: ["updated_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      service_type_items: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          service_item_id: string;
+          service_type_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          service_item_id: string;
+          service_type_id: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          service_item_id?: string;
+          service_type_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "service_type_items_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "service_type_items_service_item_id_fkey";
+            columns: ["service_item_id"];
+            isOneToOne: false;
+            referencedRelation: "service_items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "service_type_items_service_type_id_fkey";
+            columns: ["service_type_id"];
+            isOneToOne: false;
+            referencedRelation: "service_types";
             referencedColumns: ["id"];
           },
         ];
@@ -3300,8 +3365,11 @@ export type Database = {
       add_service_stock_line: {
         Args: {
           p_detail?: string;
+          p_details?: Json;
           p_movement_id: string;
           p_name: string;
+          p_next_due_km?: number;
+          p_next_due_on?: string;
           p_service_id: string;
         };
         Returns: string;
@@ -3410,6 +3478,7 @@ export type Database = {
           p_id: string;
           p_lines?: Json;
           p_paid_by?: string;
+          p_request_id?: string;
           p_tyres?: Json;
         };
         Returns: string;

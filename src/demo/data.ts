@@ -261,7 +261,7 @@ const tool = (name: string, code: string, values: Row = {}): Row => ({
 const tools: Row[] = [tool('Torque wrench 40–200 Nm', 'T-001'), tool('PD locking tool set T10050', 'T-002', { lent_to: 'Marko', lent_on: day(12) }), tool('Spring compressor', 'T-003')];
 
 // entries (V2, by kind since R7-3): your private Astra, the workshop's van, Ana's Passat
-const service_types: Row[] = ['Small service', 'Big service', 'Timing belt', 'Other'].map((name, i) => ({
+const service_types: Row[] = ['Small service', 'Big service', 'Timing belt', 'Brakes', 'A/C service', 'Gearbox oil', 'Battery', 'Other'].map((name, i) => ({
   id: id(),
   name,
   sort_order: (i + 1) * 10,
@@ -300,12 +300,14 @@ const service = (car: Row, ago: number, values: Row): Row => ({
 const [astra, van, passat] = [cars[4], cars[3], cars[6]];
 const yearAfter = (ago: number) => day(ago - 365);
 const car_services: Row[] = [
-  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Checked the brakes and the coolant, all good', next_due_km: 256800, next_due_on: day(25 - 365) }),
+  service(astra, 25, { id: '00000000-0000-4000-9000-000000000001', mileage_km: 241800, ...typeOf('Small service'), description: 'Checked the brakes and the coolant, all good' }),
   service(astra, 30, { kind: 'tyres', mileage_km: 241500, garage: 'Vulkanizer Horvat', next_due_on: '2027-04-15' }),
   service(astra, 340, { kind: 'inspection', mileage_km: 216000, garage: 'STP Zagreb', result: 'passed', valid_until: yearAfter(340) }),
   service(astra, 338, { kind: 'insurance', garage: 'Croatia osiguranje', cover: 'ao', policy_number: 'AO-2025-114477', valid_from: day(338), valid_until: yearAfter(338) }),
   service(van, 12, { kind: 'repair', mileage_km: 300800, system: 'brakes', problem: 'Brakes squealing, front pads worn down', description: 'Front pads and discs', paid_by: WALLET }),
-  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač', next_due_km: 250000 }),
+  service(passat, 500, { mileage_km: 210000, ...typeOf('Timing belt'), description: 'Belt kit and water pump, before it came to us', garage: 'VW servis Kovač' }),
+  // an older service on your Astra: the timing belt (its own reminder, years away) and the brake fluid
+  service(astra, 700, { mileage_km: 198500, ...typeOf('Timing belt'), description: 'Belt kit, water pump and fresh coolant' }),
 ];
 // what the entries are made of
 const entryLine = (s: Row, values: Row): Row => ({
@@ -318,14 +320,30 @@ const entryLine = (s: Row, values: Row): Row => ({
   price_cents: null,
   stock_movement_id: null,
   sort_order: 0,
+  details: {},
+  next_due_on: null,
+  next_due_km: null,
   ...stamps(Math.max(0, Math.round((Date.now() - Date.parse(String(s.performed_on))) / 86_400_000))),
   ...values,
 });
 const astraOilMovementId = id();
 const car_service_lines: Row[] = [
-  entryLine(car_services[0], { kind: 'item', name: 'Engine oil', detail: '5W-40 VW 505.01', qty: 4, unit: 'L', source: 'stock', price_cents: 2800, stock_movement_id: astraOilMovementId, sort_order: 1 }),
-  entryLine(car_services[0], { kind: 'item', name: 'Oil filter', detail: 'MANN HU 712/11 x', source: 'bought', price_cents: 900, sort_order: 2 }),
-  entryLine(car_services[0], { kind: 'item', name: 'Air filter', detail: 'MANN C 30 005', source: 'bought', price_cents: 1600, sort_order: 3 }),
+  entryLine(car_services[0], {
+    kind: 'item',
+    name: 'Engine oil',
+    detail: '5W-40 · VW 505.01 · Castrol',
+    details: { viscosity: '5W-40', norm: 'VW 505.01', brand: 'Castrol' },
+    qty: 4,
+    unit: 'L',
+    source: 'stock',
+    price_cents: 2800,
+    stock_movement_id: astraOilMovementId,
+    sort_order: 1,
+    next_due_km: 256800,
+    next_due_on: day(25 - 365),
+  }),
+  entryLine(car_services[0], { kind: 'item', name: 'Oil filter', detail: 'MANN · HU 712/11 x', details: { brand: 'MANN', part_no: 'HU 712/11 x' }, source: 'bought', price_cents: 900, sort_order: 2 }),
+  entryLine(car_services[0], { kind: 'item', name: 'Air filter', detail: 'MANN C 30 005', source: 'bought', price_cents: 1600, sort_order: 3, next_due_km: 271800, next_due_on: day(25 - 730) }),
   entryLine(car_services[1], { kind: 'work', name: 'Seasonal swap', price_cents: 2000, sort_order: 1 }),
   entryLine(car_services[1], { kind: 'work', name: 'Balancing', price_cents: 1200, sort_order: 2 }),
   entryLine(car_services[2], { kind: 'fee', name: 'Technical inspection', price_cents: 2800, sort_order: 1 }),
@@ -334,31 +352,71 @@ const car_service_lines: Row[] = [
   entryLine(car_services[3], { kind: 'fee', name: 'AO insurance', price_cents: 29000, sort_order: 1 }),
   entryLine(car_services[4], { kind: 'item', name: 'Brake pads front', detail: 'TRW', source: 'bought', price_cents: 6000, sort_order: 1 }),
   entryLine(car_services[4], { kind: 'item', name: 'Brake discs front', detail: 'TRW', source: 'bought', price_cents: 8000, sort_order: 2 }),
-  entryLine(car_services[5], { kind: 'work', name: 'Work (VW servis Kovač)', price_cents: 45000, sort_order: 1 }),
+  entryLine(car_services[5], { kind: 'item', name: 'Timing belt kit', detail: 'INA · 530 0550 10', details: { brand: 'INA', part_no: '530 0550 10' }, source: 'had', sort_order: 1, next_due_km: 330000, next_due_on: day(500 - 1826) }),
+  entryLine(car_services[5], { kind: 'work', name: 'Work (VW servis Kovač)', price_cents: 45000, sort_order: 2 }),
+  entryLine(car_services[6], { kind: 'item', name: 'Timing belt kit', detail: 'Contitech · CT1028K2', details: { brand: 'Contitech', part_no: 'CT1028K2' }, source: 'bought', price_cents: 14500, sort_order: 1, next_due_km: 318500, next_due_on: day(700 - 1826) }),
+  entryLine(car_services[6], { kind: 'item', name: 'Water pump', detail: 'SKF · VKPC 81230', details: { brand: 'SKF', part_no: 'VKPC 81230' }, source: 'bought', price_cents: 6500, sort_order: 2 }),
+  entryLine(car_services[6], { kind: 'item', name: 'Coolant', detail: 'G12+ · to -30 °C', details: { spec: 'G12+', protects_c: '-30' }, qty: 6, unit: 'L', source: 'bought', price_cents: 2400, sort_order: 3, next_due_on: day(700 - 1826) }),
+  entryLine(car_services[6], { kind: 'item', name: 'Brake fluid', detail: 'DOT 4', details: { spec: 'DOT 4' }, qty: 1, unit: 'L', source: 'bought', price_cents: 1200, sort_order: 4, next_due_on: day(700 - 730) }),
 ];
+// the checklist as the P1 migration makes it: fields, how often it's due, which engines (docs/PLAN.md §15)
+const fBrand = { key: 'brand', label: 'Brand', type: 'text' };
+const fPart = { key: 'part_no', label: 'Part no.', type: 'text' };
+const brandPart = [fBrand, fPart];
+const measured = (label: string) => [fBrand, fPart, { key: 'before_mm', label, type: 'number', unit: 'mm', short: 'before' }];
 const service_items: Row[] = (
   [
-    ['Engine oil', 'L'],
-    ['Oil filter', null],
-    ['Air filter', null],
-    ['Cabin filter', null],
-    ['Fuel filter', null],
-    ['Spark plugs', null],
-    ['Glow plugs', null],
-    ['Brake fluid', 'L'],
-    ['Coolant', 'L'],
-    ['Gearbox oil', 'L'],
-    ['Timing belt kit', null],
-    ['Water pump', null],
-    ['Auxiliary belt', null],
-    ['Brake pads front', null],
-    ['Brake pads rear', null],
-    ['Brake discs front', null],
-    ['Brake discs rear', null],
-    ['Wiper blades', null],
-    ['Battery', null],
+    ['Engine oil', 'L', [{ key: 'viscosity', label: 'Viscosity', type: 'text', options: ['0W-20', '0W-30', '5W-30', '5W-40', '10W-40', '15W-40'] }, { key: 'norm', label: 'Norm', type: 'text', placeholder: 'e.g. VW 507.00' }, fBrand], 15000, 12, null],
+    ['Oil filter', null, brandPart, null, null, null],
+    ['Air filter', null, brandPart, 30000, 24, null],
+    ['Cabin filter', null, brandPart, null, 12, null],
+    ['Fuel filter', null, brandPart, 30000, 24, null],
+    ['Spark plugs', null, brandPart, 60000, 48, 'petrol'],
+    ['Glow plugs', null, brandPart, null, null, 'diesel'],
+    ['Brake fluid', 'L', [{ key: 'spec', label: 'Spec', type: 'choice', options: ['DOT 4', 'DOT 4 LV', 'DOT 5.1'] }, { key: 'water_pct', label: 'Water before', type: 'number', unit: '%', short: 'water' }], null, 24, null],
+    ['Coolant', 'L', [{ key: 'spec', label: 'Type', type: 'text', options: ['G11', 'G12', 'G12+', 'G12++', 'G13'] }, { key: 'protects_c', label: 'Protects to', type: 'number', unit: '°C', short: 'to' }], null, 60, null],
+    ['Gearbox oil', 'L', [{ key: 'spec', label: 'Spec', type: 'text', options: ['75W-80', '75W-90', 'ATF', 'DSG'] }, fBrand], 60000, null, null],
+    ['Gearbox filter', null, brandPart, null, null, null],
+    ['Timing belt kit', null, brandPart, 120000, 60, null],
+    ['Water pump', null, brandPart, null, null, null],
+    ['Auxiliary belt', null, brandPart, null, null, null],
+    ['Brake pads front', null, measured('Left before'), null, null, null],
+    ['Brake pads rear', null, measured('Left before'), null, null, null],
+    ['Brake discs front', null, measured('Measured before'), null, null, null],
+    ['Brake discs rear', null, measured('Measured before'), null, null, null],
+    ['Wiper blades', null, brandPart, null, null, null],
+    ['Refrigerant', 'g', [{ key: 'type', label: 'Type', type: 'choice', options: ['R134a', 'R1234yf'] }, { key: 'leaks', label: 'Leak test', type: 'choice', options: ['No leaks', 'Leaking'] }], null, 24, null],
+    ['Battery', null, [fBrand, { key: 'ah', label: 'Capacity', type: 'number', unit: 'Ah' }, { key: 'cca', label: 'Cold cranking', type: 'number', unit: 'A' }], null, null, null],
   ] as const
-).map(([name, unit], i) => ({ id: id(), name, unit, sort_order: (i + 1) * 10, ...stamps(200) }));
+).map(([name, unit, fields, interval_km, interval_months, only_fuel], i) => ({
+  id: id(),
+  name,
+  unit,
+  fields,
+  interval_km,
+  interval_months,
+  only_fuel,
+  sort_order: (i + 1) * 10,
+  ...stamps(200),
+}));
+// what each kind of service ticks
+const TEMPLATES: Record<string, string[]> = {
+  'Small service': ['Engine oil', 'Oil filter'],
+  'Big service': ['Engine oil', 'Oil filter', 'Air filter', 'Cabin filter', 'Fuel filter', 'Spark plugs'],
+  'Timing belt': ['Timing belt kit', 'Water pump', 'Auxiliary belt', 'Coolant'],
+  Brakes: ['Brake pads front', 'Brake discs front', 'Brake fluid'],
+  'A/C service': ['Refrigerant', 'Cabin filter'],
+  'Gearbox oil': ['Gearbox oil', 'Gearbox filter'],
+  Battery: ['Battery'],
+};
+const service_type_items: Row[] = Object.entries(TEMPLATES).flatMap(([type, names]) =>
+  names.map((name) => ({
+    service_type_id: service_types.find((t) => t.name === type)!.id,
+    service_item_id: service_items.find((i) => i.name === name)!.id,
+    created_at: day(200),
+    created_by: null,
+  })),
+);
 const brand = (name: string) => ({ id: id(), name });
 const part = (values: Row): Row => ({
   id: id(),
@@ -484,6 +542,7 @@ export const DEMO_TABLES: Record<string, Row[]> = {
   car_parts,
   car_service_lines,
   service_items,
+  service_type_items,
   // 4 L of oil from workshop stock into the Astra's small service (charged to you)
   stock_movements: [
     jobOilMovement,

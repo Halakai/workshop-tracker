@@ -267,8 +267,25 @@ const lineOf = (id: unknown) => {
 const ENTRY_TITLES: Record<string, string> = { service: 'Service', inspection: 'Inspection', insurance: 'Insurance', tyres: 'Tyres', repair: 'Repair' };
 const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
+/** A line's details as save_car_service() keeps them: an object without empty values. */
+function detailsOf(v: unknown): Row {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v as Row).filter(([, x]) => x != null && x !== ''));
+}
+
+/** Requests already applied (P1): the same request ID returns what it did the first time. */
+const APPLIED = new Map<string, string>();
+
 /** R7-3: an entry, its lines, the tyre sets and (the workshop's cars) its money, like save_car_service(). */
 function saveCarService(a: Row): string {
+  const requestId = typeof a.p_request_id === 'string' ? a.p_request_id : null;
+  if (requestId && APPLIED.has(requestId)) return APPLIED.get(requestId)!;
+  const id = saveCarServiceOnce(a);
+  if (requestId) APPLIED.set(requestId, id);
+  return id;
+}
+
+function saveCarServiceOnce(a: Row): string {
   const car = byId('cars', a.p_car_id);
   if (!car) throw new Error('Car not found');
   const e = a.p_entry as Row;
@@ -301,9 +318,14 @@ function saveCarService(a: Row): string {
   const keep = new Set(sent.map((l) => l.id).filter(Boolean));
   DEMO_TABLES.car_service_lines = table('car_service_lines').filter((l) => l.service_id !== s!.id || l.source === 'stock' || keep.has(l.id));
   sent.forEach((l, i) => {
-    if (l.source === 'stock') return;
-    const row = { kind: l.kind, name: String(l.name).trim(), detail: text(l.detail), qty: l.qty ?? null, unit: text(l.unit), source: l.source ?? null, price_cents: l.price_cents ?? null, sort_order: i + 1 };
+    // P1: details and a reminder per line; a part from stock keeps its amount and price
+    const own = { detail: text(l.detail), details: detailsOf(l.details), next_due_on: l.next_due_on ?? null, next_due_km: l.next_due_km ?? null, sort_order: i + 1 };
     const existing = l.id ? byId('car_service_lines', l.id) : undefined;
+    if (l.source === 'stock') {
+      if (existing?.stock_movement_id) demoUpdate('car_service_lines', existing, own);
+      return;
+    }
+    const row = { kind: l.kind, name: String(l.name).trim(), qty: l.qty ?? null, unit: text(l.unit), source: l.source ?? null, price_cents: l.price_cents ?? null, ...own };
     if (existing) demoUpdate('car_service_lines', existing, row);
     else demoInsert('car_service_lines', { service_id: s!.id, stock_movement_id: null, ...row });
   });
@@ -363,6 +385,9 @@ export const DEMO_RPC: Record<string, (args: Row) => unknown> = {
   add_service_stock_line: (a) => {
     const m = byId('stock_movements', a.p_movement_id);
     if (!m) throw new Error('Those parts weren’t used on this car');
+    // added once: sent again, it's the same line
+    const had = table('car_service_lines').find((l) => l.stock_movement_id === m.id);
+    if (had) return had.id;
     m.service_id = a.p_service_id;
     const unit = (m.item as Row | undefined)?.unit as Row | undefined;
     return demoInsert('car_service_lines', {
@@ -370,12 +395,15 @@ export const DEMO_RPC: Record<string, (args: Row) => unknown> = {
       kind: 'item',
       name: String(a.p_name).trim(),
       detail: text(a.p_detail),
+      details: detailsOf(a.p_details),
       qty: -Number(m.qty_delta),
       unit: unit?.name ?? null,
       source: 'stock',
       price_cents: -Number(m.value_delta_cents),
       stock_movement_id: m.id,
       sort_order: 99,
+      next_due_on: a.p_next_due_on ?? null,
+      next_due_km: a.p_next_due_km ?? null,
     }).id;
   },
   // parts from stock on a car (the item's history and its average price, simplified)
