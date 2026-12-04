@@ -1040,6 +1040,78 @@ export type Database = {
           },
         ];
       };
+      car_specs: {
+        Row: {
+          car_id: string;
+          created_at: string;
+          created_by: string | null;
+          details: NonNullable<Json>;
+          id: string;
+          name: string;
+          note: string | null;
+          qty: number | null;
+          unit: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          car_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          details?: NonNullable<Json>;
+          id?: string;
+          name: string;
+          note?: string | null;
+          qty?: number | null;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          car_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          details?: NonNullable<Json>;
+          id?: string;
+          name?: string;
+          note?: string | null;
+          qty?: number | null;
+          unit?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "car_specs_car_id_fkey";
+            columns: ["car_id"];
+            isOneToOne: false;
+            referencedRelation: "car_summaries";
+            referencedColumns: ["car_id"];
+          },
+          {
+            foreignKeyName: "car_specs_car_id_fkey";
+            columns: ["car_id"];
+            isOneToOne: false;
+            referencedRelation: "cars";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_specs_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "car_specs_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       cars: {
         Row: {
           asking_price_cents: number | null;
@@ -1930,7 +2002,9 @@ export type Database = {
           interval_km: number | null;
           interval_months: number | null;
           name: string;
+          on_services: boolean;
           only_fuel: string | null;
+          section: string;
           sort_order: number;
           unit: string | null;
           updated_at: string;
@@ -1945,7 +2019,9 @@ export type Database = {
           interval_km?: number | null;
           interval_months?: number | null;
           name: string;
+          on_services?: boolean;
           only_fuel?: string | null;
+          section?: string;
           sort_order?: number;
           unit?: string | null;
           updated_at?: string;
@@ -1959,7 +2035,9 @@ export type Database = {
           interval_km?: number | null;
           interval_months?: number | null;
           name?: string;
+          on_services?: boolean;
           only_fuel?: string | null;
+          section?: string;
           sort_order?: number;
           unit?: string | null;
           updated_at?: string;
@@ -3480,6 +3558,17 @@ export type Database = {
           p_paid_by?: string;
           p_request_id?: string;
           p_tyres?: Json;
+        };
+        Returns: string;
+      };
+      save_car_spec: {
+        Args: {
+          p_car_id: string;
+          p_details?: Json;
+          p_name: string;
+          p_note?: string;
+          p_qty?: number;
+          p_unit?: string;
         };
         Returns: string;
       };

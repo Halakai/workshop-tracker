@@ -885,3 +885,27 @@ request ID made on the phone, so sending it twice does no harm.
   `interval_months`, `only_fuel`; `service_type_items` (members add, admins remove); `car_service_lines.details`
   (jsonb), `next_due_on` and `next_due_km`; `save_car_service()` takes them, plus `p_request_id`
   (`app.applied_requests`: the same request returns the entry saved the first time).
+
+### What this car takes, in full (P1b, asked 04.12.2026)
+
+The user liked the card and asked for "all other stuff this car takes: which oils for the engine, which brakes, the
+types of fluid …". The card becomes the car's sheet:
+
+- **Every checklist item, in sections:** Engine, Brakes, Gearbox, Cooling & A/C, Electrical, Wheels & other. Items
+  that fit the car's fuel only. Known ones show what it takes and where that came from (an entry's date and km, or
+  "written"); the others are listed as "Not known yet", one tap to fill in.
+- **Write it on the car, without an entry:** tap a row → its fields (not the readings) + how much it takes + a note.
+  It goes to `car_specs` (one row per car and item); whichever is newer, the sheet or an entry's line, is shown and
+  starts the next service.
+- **Readings aren't specs:** a field can be "measured each time" (pads/discs before, brake fluid water, coolant
+  protection, leak test). Those stay on the entry and don't carry to the next one or the sheet.
+- **New items:** Engine code, Gearbox (type, code), Power steering fluid, Bulbs, Wheels (tyre size, pressures, bolt
+  torque); brake discs ask for their size and minimum thickness. Engine code, Gearbox, Bulbs and Wheels are on the
+  sheet only, not the service checklist (`service_items.on_services`).
+- **From our other cars:** an item not known yet shows what one of our other cars took: the same engine (and maker
+  group, e.g. VW/Škoda/Seat/Audi) for the engine section, the same model and generation for the rest. Tapping it
+  opens the form filled in with it, and it names the car it came from. The app has no factory data: there is no
+  source we may copy (spec sites forbid it), and guessed oil specs could damage an engine.
+- **Share:** the whole sheet as text, e.g. to send to a parts shop.
+- **DB:** `service_items.section`, `on_services`; `car_specs` (members on cars they can see; written by
+  `save_car_spec()`, which replaces the row or clears it when nothing is left).

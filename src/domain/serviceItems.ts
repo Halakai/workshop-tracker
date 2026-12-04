@@ -12,8 +12,10 @@ export interface ItemField {
   /** suggestions (text) or the choices (choice) */
   options?: string[];
   placeholder?: string;
-  /** put before a number in the summary: "before 4 mm" */
+  /** put before the value in the summary: "before 4 mm", "low H7" */
   short?: string;
+  /** a reading taken at that visit (pads before, brake fluid water): it stays on its entry, not what the car takes */
+  measured?: boolean;
 }
 
 /** An item's details as filled in: field key → value. */
@@ -48,6 +50,7 @@ export function parseFields(json: unknown): ItemField[] {
       ...(options.length > 0 && { options }),
       ...(str(r.placeholder) && { placeholder: str(r.placeholder) }),
       ...(str(r.short) && { short: str(r.short) }),
+      ...(r.measured === true && { measured: true }),
     });
   }
   return fields;
@@ -89,14 +92,13 @@ export function cleanDetails(fields: readonly ItemField[], values: Details): { d
   return { details };
 }
 
-/** "5W-30 · VW 507.00 · Castrol", "TRW · GDB1550 · before 4 mm", "Varta · 74 Ah · 680 A" */
+/** "5W-30 · VW 507.00 · Castrol", "TRW · GDB1550 · before 4 mm", "Varta · 74 Ah · 680 A", "low H7 · high H1" */
 export function detailSummary(fields: readonly ItemField[], details: Details): string | null {
   const parts: string[] = [];
   for (const f of fields) {
     const v = details[f.key]?.trim();
     if (!v) continue;
-    if (f.type === 'number') parts.push([f.short, f.unit ? `${v} ${f.unit}` : v].filter(Boolean).join(' '));
-    else parts.push(v);
+    parts.push([f.short, f.type === 'number' && f.unit ? `${v} ${f.unit}` : v].filter(Boolean).join(' '));
   }
   // values of fields that were taken off the item since
   for (const [k, v] of Object.entries(details)) if (!fields.some((f) => f.key === k) && v.trim()) parts.push(v.trim());
@@ -159,35 +161,92 @@ export interface TakesEntry {
   lines: readonly TakesLine[];
 }
 
+/** What a car takes written on the car itself (car_specs), not in an entry. */
+export interface TakesSpec {
+  name: string;
+  details: unknown;
+  qty: number | string | null;
+  unit: string | null;
+  note: string | null;
+  updated_at: string;
+}
+
 export interface Takes {
   name: string;
+  /** what it takes: the details without the readings of that visit */
   details: Details;
   /** the details' summary, or the line's text from before */
   summary: string | null;
   qty: number | null;
   unit: string | null;
+  /** the entry's date, or the day it was written on the car */
   on: string;
   km: number | null;
+  /** written on the car, not from an entry */
+  written: boolean;
+  /** the note written on the car (kept when a newer entry says what it took) */
+  note: string | null;
+}
+
+/** An item's fields without the readings taken at a visit. */
+export const specFields = (fields: readonly ItemField[]): ItemField[] => fields.filter((f) => !f.measured);
+
+/** Details without the readings: what the car takes. */
+export function specDetails(fields: readonly ItemField[], details: Details): Details {
+  const readings = new Set(fields.filter((f) => f.measured).map((f) => f.key));
+  return Object.fromEntries(Object.entries(details).filter(([k]) => !readings.has(k)));
 }
 
 /**
- * What a car takes: the newest line of each item that says something (its details, its text or its amount), in
- * the checklist's order and then by name. `fieldsOf` gives an item's fields for the summary.
+ * What a car takes: for each item the newest of its entries' lines and what was written on the car, the one that
+ * says something (its details, its text or its amount; the readings of a visit don't count), in the checklist's
+ * order and then by name. `fieldsOf` gives an item's fields for the summary.
  */
-export function carTakes(entries: readonly TakesEntry[], fieldsOf: (name: string) => readonly ItemField[], order: readonly string[] = []): Takes[] {
-  const sorted = [...entries].sort((a, b) => (a.performed_on === b.performed_on ? b.created_at.localeCompare(a.created_at) : b.performed_on.localeCompare(a.performed_on)));
+export function carTakes(
+  entries: readonly TakesEntry[],
+  fieldsOf: (name: string) => readonly ItemField[],
+  order: readonly string[] = [],
+  specs: readonly TakesSpec[] = [],
+): Takes[] {
+  interface Source {
+    date: string;
+    stamp: string;
+    km: number | null;
+    name: string;
+    details: unknown;
+    text: string | null;
+    qty: number | string | null;
+    unit: string | null;
+    written: boolean;
+  }
+  const sources: Source[] = [
+    ...entries.flatMap((e) =>
+      e.lines
+        .filter((l) => l.kind === 'item')
+        .map((l): Source => ({ date: e.performed_on, stamp: e.created_at, km: e.mileage_km, name: l.name, details: l.details, text: l.detail, qty: l.qty, unit: l.unit, written: false })),
+    ),
+    ...specs.map((s): Source => ({ date: s.updated_at.slice(0, 10), stamp: s.updated_at, km: null, name: s.name, details: s.details, text: null, qty: s.qty, unit: s.unit, written: true })),
+  ];
+  sources.sort((a, b) => (a.date === b.date ? b.stamp.localeCompare(a.stamp) : b.date.localeCompare(a.date)));
+  const notes = new Map(specs.filter((s) => s.note?.trim()).map((s) => [s.name.trim().toLowerCase(), s.note!.trim()]));
   const seen = new Map<string, Takes>();
-  for (const e of sorted) {
-    for (const l of e.lines) {
-      if (l.kind !== 'item') continue;
-      const key = l.name.trim().toLowerCase();
-      if (seen.has(key)) continue;
-      const details = parseDetails(l.details);
-      const qty = l.qty == null ? null : Number(l.qty);
-      const summary = Object.keys(details).length ? detailSummary(fieldsOf(l.name), details) : l.detail?.trim() || null;
-      if (!summary && qty === null) continue;
-      seen.set(key, { name: l.name.trim(), details, summary, qty, unit: l.unit, on: e.performed_on, km: e.mileage_km });
-    }
+  for (const s of sources) {
+    const key = s.name.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    const fields = fieldsOf(s.name);
+    const all = parseDetails(s.details);
+    const details = specDetails(fields, all);
+    const qty = s.qty == null ? null : Number(s.qty);
+    // old free text only when the line had no details at all (its text is then all it said)
+    const summary = Object.keys(details).length ? detailSummary(specFields(fields), details) : Object.keys(all).length ? null : s.text?.trim() || null;
+    const note = notes.get(key) ?? null;
+    if (!summary && qty === null && !(s.written && note)) continue;
+    seen.set(key, { name: s.name.trim(), details, summary, qty, unit: s.unit, on: s.date, km: s.km, written: s.written, note });
+  }
+  // a note written on the car, under a newer entry's line or on its own
+  for (const [key, note] of notes) {
+    const t = seen.get(key);
+    if (t) t.note = note;
   }
   const rank = (name: string) => {
     const i = order.findIndex((o) => sameName(o, name));

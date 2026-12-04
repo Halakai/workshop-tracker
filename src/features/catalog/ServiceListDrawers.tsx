@@ -15,6 +15,7 @@ import { supabase } from '@/lib/supabase';
 import { syncErrorMessage } from '@/lib/errors';
 import type { Json } from '@/lib/database.types';
 import { FIELD_TYPES, fieldKey, type FieldType, type ItemField } from '@/domain/serviceItems';
+import { SECTIONS, sectionOf, type Section } from '@/domain/carSheet';
 import { formatInteger } from '@/domain/quantity';
 import { useServiceItems, useServiceTypeItems, type ServiceItem, type ServiceType } from '@/features/cars/services';
 
@@ -134,11 +135,13 @@ function ServiceTypeForm({ type, usedBy, isAdmin, onDone }: { type: ServiceType 
       <FieldSet>
         <FieldLegend>It ticks</FieldLegend>
         <ToggleGroup type="multiple" variant="outline" spacing={2} className="flex flex-wrap" value={picked} disabled={!editable} onValueChange={setPicked}>
-          {checklist.map((i) => (
+          {checklist
+            .filter((i) => i.on_services || picked.includes(i.id))
+            .map((i) => (
             <ToggleGroupItem key={i.id} value={i.id} size="sm" className={chip}>
               {i.name}
             </ToggleGroupItem>
-          ))}
+            ))}
         </ToggleGroup>
         <FieldDescription>Items for petrol or diesel engines only are left out on cars with the other fuel.</FieldDescription>
       </FieldSet>
@@ -188,6 +191,8 @@ interface FieldDraft {
   type: FieldType;
   unit: string;
   options: string;
+  /** a reading taken at the visit: not what the car takes */
+  measured: boolean;
   /** kept as it was (not edited here) */
   placeholder?: string;
   short?: string;
@@ -199,13 +204,14 @@ const draftOf = (f: ItemField): FieldDraft => ({
   type: f.type,
   unit: f.unit ?? '',
   options: (f.options ?? []).join(', '),
+  measured: Boolean(f.measured),
   placeholder: f.placeholder,
   short: f.short,
 });
 
 export function ServiceItemDrawer({ open, item, isAdmin, onClose }: { open: boolean; item: ServiceItem | null; isAdmin: boolean; onClose: () => void }) {
   return (
-    <FormDrawer open={open} onOpenChange={(o) => !o && onClose()} title={item ? item.name : 'New checklist item'} description="What a service can change, and what it asks about it.">
+    <FormDrawer open={open} onOpenChange={(o) => !o && onClose()} title={item ? item.name : 'New checklist item'} description="What a service can change, what it asks about it, and where it is in “What this car takes”.">
       {open && <ServiceItemForm key={item?.id ?? 'new'} item={item} isAdmin={isAdmin} onDone={onClose} />}
     </FormDrawer>
   );
@@ -216,6 +222,8 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
   const [name, setName] = useState(item?.name ?? '');
   const [unit, setUnit] = useState(item?.unit ?? '');
   const [onlyFuel, setOnlyFuel] = useState(item?.only_fuel ?? 'any');
+  const [section, setSection] = useState<Section>(sectionOf(item?.section));
+  const [onServices, setOnServices] = useState(item?.on_services ?? true);
   const [everyKm, setEveryKm] = useState(item?.interval_km != null ? String(item.interval_km) : '');
   const [everyMonths, setEveryMonths] = useState(item?.interval_months != null ? String(item.interval_months) : '');
   const [fields, setFields] = useState<FieldDraft[]>(() => (item?.itemFields ?? []).map(draftOf));
@@ -225,7 +233,16 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
   const setField = (index: number, change: Partial<FieldDraft>) => setFields((rows) => rows.map((r, i) => (i === index ? { ...r, ...change } : r)));
 
   const save = useMutation({
-    mutationFn: async (values: { name: string; unit: string | null; only_fuel: string | null; interval_km: number | null; interval_months: number | null; fields: Json[] }) => {
+    mutationFn: async (values: {
+      name: string;
+      unit: string | null;
+      only_fuel: string | null;
+      interval_km: number | null;
+      interval_months: number | null;
+      fields: Json[];
+      section: Section;
+      on_services: boolean;
+    }) => {
       if (!item) {
         const { error } = await supabase.from('service_items').insert({ ...values, sort_order: 200 });
         if (error) throw error;
@@ -276,7 +293,8 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
         ...(f.type === 'number' && f.unit.trim() && { unit: f.unit.trim() }),
         ...(f.type !== 'number' && options.length > 0 && { options }),
         ...(f.placeholder && { placeholder: f.placeholder }),
-        ...(f.type === 'number' && f.short && { short: f.short }),
+        ...(f.short && { short: f.short }),
+        ...(f.measured && { measured: true }),
       });
     }
     try {
@@ -287,6 +305,8 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
         interval_km: km ? Number(km) : null,
         interval_months: months ? Number(months) : null,
         fields: out as unknown as Json[],
+        section,
+        on_services: onServices,
       });
       toast.success(item ? 'Saved' : `${name.trim()} added to the checklist`);
       onDone();
@@ -322,6 +342,25 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
           ))}
         </ToggleGroup>
       </Field>
+
+      <Field>
+        <FieldLabel>In “What this car takes” under</FieldLabel>
+        <ToggleGroup type="single" variant="outline" spacing={2} className="flex flex-wrap" value={section} disabled={!editable} onValueChange={(v) => v && setSection(v as Section)}>
+          {SECTIONS.map((s) => (
+            <ToggleGroupItem key={s.value} value={s.value} size="sm" className={chip}>
+              {s.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </Field>
+
+      <label className="flex items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={!onServices} disabled={!editable} onChange={(e) => setOnServices(!e.target.checked)} />
+        <span>
+          Only on the car’s sheet
+          <span className="block text-muted-foreground">Not on a service’s checklist: something a car has rather than something a service changes (engine code, bulbs, wheels).</span>
+        </span>
+      </label>
 
       <FieldSet>
         <FieldLegend>Due again every</FieldLegend>
@@ -365,11 +404,15 @@ function ServiceItemForm({ item, isAdmin, onDone }: { item: ServiceItem | null; 
                   onChange={(e) => setField(index, { options: e.target.value })}
                 />
               )}
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <input type="checkbox" className="size-4 accent-primary" checked={f.measured} disabled={!editable} onChange={(e) => setField(index, { measured: e.target.checked })} />
+                Measured each time (stays on the entry, not what the car takes)
+              </label>
             </li>
           ))}
         </ul>
         {editable && fields.length < 12 && (
-          <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setFields((rows) => [...rows, { key: null, label: '', type: 'text', unit: '', options: '' }])}>
+          <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setFields((rows) => [...rows, { key: null, label: '', type: 'text', unit: '', options: '', measured: false }])}>
             <Plus /> Field
           </Button>
         )}

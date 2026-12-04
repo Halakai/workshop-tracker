@@ -35,9 +35,11 @@ import { useJobsByCar } from '@/features/jobs/api';
 import { useCar, type Car } from './api';
 import { ItemPicker } from './CarStockDrawers';
 import { ENTRY_ICONS } from './entryIcons';
+import { FieldCells } from './ItemFields';
 import {
   useCarParts,
   useCarServices,
+  useCarSpecs,
   useDetailSuggestions,
   useEntryPrices,
   useGarages,
@@ -153,6 +155,7 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
   const parts = useCarParts(car.owner_kind === 'customer' ? undefined : car.id);
   const jobs = useJobsByCar().get(car.id) ?? [];
   const services = useCarServices(car.id);
+  const specs = useCarSpecs(car.id);
   const workshop = car.owner_kind === 'workshop';
   const customer = car.owner_kind === 'customer';
   // a new entry's request ID: saving it again (a retry after a lost reply) doesn't make a second one
@@ -162,10 +165,11 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
   const itemOf = (name: string) => checklist.find((c) => sameName(c.name, name));
   const fieldsOf = (name: string): ItemField[] => itemOf(name)?.itemFields ?? [];
   const others = useMemo(() => (services.data ?? []).filter((s) => s.id !== entry?.id), [services.data, entry?.id]);
+  // its entries and what was written on the car ("What this car takes"), without the readings of a visit
   const takes = useMemo(
-    () => carTakes(others, (name) => checklist.find((c) => sameName(c.name, name))?.itemFields ?? []),
+    () => carTakes(others, (name) => checklist.find((c) => sameName(c.name, name))?.itemFields ?? [], [], specs.data ?? []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [others, checklist.length],
+    [others, checklist.length, specs.data],
   );
   /** this car's newest line of an item that said when it's due next, for the car's own interval */
   const previousDue = (name: string): PreviousDue | null => {
@@ -238,8 +242,9 @@ function EntryForm({ car, entry }: { car: Car; entry?: CarService }) {
       };
     }),
   );
-  // the checklist's items that aren't ticked yet (or don't fit the engine), after the ticked ones
-  const unticked = checklist.filter((c) => !items.some((i) => sameName(i.name, c.name)));
+  // the checklist's items that aren't ticked yet (or don't fit the engine), after the ticked ones; the engine code,
+  // bulbs and wheels are only on the car's sheet
+  const unticked = checklist.filter((c) => c.on_services && !items.some((i) => sameName(i.name, c.name)));
 
   /** A ticked checklist item, starting with what this car took last time and last time's price. */
   const startRow = (name: string, unit: string | null, auto: boolean): ItemRow => {
@@ -989,60 +994,6 @@ function ItemList({
         );
       })}
     </ul>
-  );
-}
-
-/**
- * An item's fields, each a cell of a two-column grid: text (with suggestions), a number with its unit, or a
- * choice (a whole row of chips; tapping the chosen one again clears it).
- */
-function FieldCells({
-  fields,
-  values,
-  onChange,
-  suggestions,
-}: {
-  fields: ItemField[];
-  values: Details;
-  onChange: (key: string, value: string) => void;
-  suggestions: (key: string) => string[];
-}) {
-  return (
-    <>
-      {fields.map((f) => {
-        const value = values[f.key] ?? '';
-        if (f.type === 'choice') {
-          return (
-            <div key={f.key} className="col-span-2 flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">{f.label}</span>
-              <ToggleGroup type="single" variant="outline" spacing={1} className="flex w-full flex-wrap" value={value} onValueChange={(v) => onChange(f.key, v)}>
-                {(f.options ?? []).map((o) => (
-                  <ToggleGroupItem key={o} value={o} size="sm" className={`flex-1 text-xs ${chip}`}>
-                    {o}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </div>
-          );
-        }
-        if (f.type === 'number') {
-          return (
-            <label key={f.key} className="flex min-w-0 flex-col gap-1">
-              <span className="text-xs text-muted-foreground">{f.label}</span>
-              {/* temperatures go below zero, and a phone's decimal keypad has no minus */}
-              <SuffixInput className="h-9" suffix={f.unit ?? ''} inputMode={f.unit === '°C' ? 'text' : 'decimal'} placeholder={f.placeholder} value={value} onChange={(e) => onChange(f.key, e.target.value)} />
-            </label>
-          );
-        }
-        const options = [...new Set([...(f.options ?? []), ...suggestions(f.key)])];
-        return (
-          <div key={f.key} className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{f.label}</span>
-            <SuggestionInput className="h-9" aria-label={f.label} placeholder={f.placeholder} value={value} onChange={(v) => onChange(f.key, v)} options={options} limit={4} />
-          </div>
-        );
-      })}
-    </>
   );
 }
 
